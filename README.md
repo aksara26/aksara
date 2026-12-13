@@ -4,7 +4,7 @@ Editor kode berbasis web dengan penyorotan sintaks untuk banyak bahasa. Dibuat d
 
 Tujuan jangka panjangnya adalah editor ringan yang nyaman untuk belajar dan mengerjakan proyek kecil: banyak bahasa, terminal, dan fitur bantuan kode. Peta jalannya ada di [KERANGKA_AKSARA.md](./KERANGKA_AKSARA.md).
 
-> **Status:** Level 1 sudah berjalan di browser. Editor bisa membuka file, mewarnai sintaks, dan menyimpan salinan. Belum ada test otomatis, dan fitur Level 2 ke atas belum dibuat.
+> **Status:** Level 1 dan Level 2 sudah berjalan. Editor punya tab, penjelajah folder, simpan langsung ke berkas asli (Chromium), pencarian proyek, dan pemulihan sesi. Unit test dan uji browser sudah otomatis. Level 3 ke atas belum dibuat.
 
 ## 1. Fitur
 
@@ -20,10 +20,16 @@ Tiga label status dipakai di seluruh dokumen ini:
 | Penyorotan sintaks banyak bahasa (143 bahasa) | Siap |
 | Deteksi bahasa otomatis dari nama file | Siap |
 | Pemilihan bahasa manual lewat dropdown | Siap |
-| Buka file dan unduh salinan (Ctrl+S) | Siap |
+| Banyak tab, masing-masing dengan isi dan riwayat undo sendiri | Siap |
+| Penanda berkas belum disimpan per tab | Siap |
+| Buka file dan simpan (Ctrl+S) | Siap |
+| Penjelajah folder: buka, buat, ubah nama, hapus | Siap, Chromium saja |
+| Simpan langsung ke berkas asli lewat File System Access API | Siap, Chromium saja |
+| Cari di seluruh proyek dan lompat ke hasil | Siap |
+| Pemulihan tab setelah halaman dimuat ulang | Siap |
 | Tema gelap dan terang | Siap |
 | Status bar: nama file, bahasa, posisi kursor | Siap |
-| Tab dan file explorer | Rencana |
+| Unit test (Vitest) dan uji browser (Playwright) | Siap |
 | Pelengkapan otomatis dan penanda error (LSP) | Rencana |
 | Terminal | Contoh kode |
 | Plugin buatan sendiri | Contoh kode |
@@ -76,6 +82,8 @@ Perintah lain:
 ```bash
 npm run build     # hasil produksi di folder dist/
 npm run preview   # mencoba hasil build
+npm test          # unit test (Vitest)
+npm run test:e2e  # uji browser (Playwright)
 ```
 
 Jika ingin membangun proyek ini dari nol di folder kosong:
@@ -92,18 +100,36 @@ Saat `npm create vite` bertanya karena folder tidak kosong, pilih **Ignore files
 
 | Aksi | Cara |
 |---|---|
-| Membuka file | Tombol **Buka**, lalu pilih file `.js`, `.py`, `.cpp`, `.html`, dan seterusnya |
+| Membuka file | Tombol **Buka**, lalu pilih satu atau beberapa file |
+| Tab baru | Tombol **Baru** |
+| Pindah tab | Klik tab. Setiap tab menyimpan isi dan riwayat undo sendiri |
+| Menutup tab | Klik **×** pada tab. Tab yang belum disimpan akan meminta konfirmasi |
+| Membuka folder proyek | Tombol **Buka folder** di panel kiri (Chromium saja) |
+| Berkas baru di proyek | Pilih folder tujuan, lalu **+ Berkas** |
+| Ubah nama atau hapus | Pilih berkas di daftar proyek, lalu **Ubah nama** atau **Hapus** |
+| Cari di proyek | Isi kolom **Cari di proyek**, tekan Enter, lalu klik hasil untuk lompat ke barisnya |
 | Memilih bahasa manual | Dropdown **Bahasa**. Pilih *Otomatis (nama file)* untuk kembali ke deteksi otomatis |
-| Menyimpan salinan | Tombol **Unduh** atau **Ctrl+S** (Mac: **Cmd+S**) |
-| Mencari teks | **Ctrl+F** |
+| Menyimpan | Tombol **Simpan** atau **Ctrl+S** (Mac: **Cmd+S**) |
+| Mencari teks di tab aktif | **Ctrl+F** |
 | Mengganti teks | **Ctrl+H** atau lewat panel cari |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Y** |
 | Mengganti tema | Tombol **Tema** di bagian atas |
 | Indentasi dengan Tab | Tekan **Tab**; untuk keluar dari editor pakai **Escape** lalu **Tab** |
 
-Deteksi bahasa berjalan otomatis dari **nama file**. File `skrip.txt` yang isinya kode Python tetap dianggap teks biasa; untuk kasus itu, pilih bahasanya lewat dropdown. Pilihan manual berlaku untuk file yang sedang terbuka dan kembali ke otomatis saat kamu membuka file lain.
+Deteksi bahasa berjalan otomatis dari **nama file**. File `skrip.txt` yang isinya kode Python tetap dianggap teks biasa; untuk kasus itu, pilih bahasanya lewat dropdown. Pilihan manual berlaku untuk file yang sedang terbuka dan ikut tersimpan saat halaman dimuat ulang.
 
-Yang perlu dipahami: tombol **Unduh** mengunduh **salinan** file, bukan menimpa file asli di komputermu. Browser tidak diberi izin menulis ke disk. Penyimpanan langsung ke file asli baru direncanakan di Level 2 lewat File System Access API (hanya browser berbasis Chromium) atau lewat aplikasi desktop.
+Cara **Simpan** bergantung pada asal berkas dan browser:
+
+| Keadaan | Yang terjadi saat Ctrl+S |
+|---|---|
+| Berkas dibuka dari folder proyek (Chromium) | Langsung menulis ke berkas asli. Browser mungkin meminta izin sekali |
+| Berkas dibuka lewat tombol **Buka** | Membuka dialog **Simpan sebagai**, lalu menulis ke lokasi yang dipilih (Chromium) |
+| Tab baru yang belum punya berkas | Sama seperti di atas: dialog **Simpan sebagai** (Chromium) |
+| Firefox atau Safari | Mengunduh salinan berkas; berkas asli tidak berubah |
+
+Penjelajah folder dan simpan langsung memakai File System Access API, yang saat ini hanya ada di browser berbasis Chromium (Chrome, Edge, Opera). Di Firefox dan Safari, tombol **Buka folder** dinonaktifkan dan tombol **Simpan** mengunduh salinan.
+
+Isi tab, nama, bahasa pilihan, dan isi berkas disimpan di IndexedDB. Saat halaman dimuat ulang, tab-tab itu kembali. Izin menulis ke berkas tidak selalu bisa dipulihkan otomatis oleh browser; jika diminta, setujui izinnya sekali lagi. Untuk folder proyek, pilih ulang folder yang sama lewat **Buka folder** setelah memuat ulang.
 
 ## 5. Struktur folder
 
@@ -116,12 +142,19 @@ editorcode/
 ├── index.html
 ├── styles.css
 ├── package.json
-└── src/
-    ├── main.js
-    ├── editor/             # setup CodeMirror, status bar
-    ├── languages/          # deteksi otomatis, pilihan manual
-    ├── files/              # buka dan unduh
-    └── themes/             # tema gelap dan terang
+├── playwright.config.js
+├── vitest.config.js
+├── src/
+│   ├── main.js
+│   ├── editor/             # setup CodeMirror, status bar
+│   ├── languages/          # deteksi otomatis, pilihan manual
+│   ├── tabs/               # model tab dan tab bar
+│   ├── files/              # buka, simpan, sesi, penjelajah folder
+│   ├── search/             # pencarian teks dan folder
+│   └── themes/             # tema gelap dan terang
+└── tests/
+    ├── unit/               # Vitest
+    └── e2e/                # Playwright
 ```
 
 Folder `server/` belum dibuat. Isinya baru diperlukan mulai Level 4 (LSP) dan Level 5 (terminal, runner).
@@ -136,7 +169,8 @@ Aksara dirancang untuk dipakai di komputer sendiri. Beberapa hal yang harus diin
 2. **Plugin adalah kode yang berjalan di halamanmu.** Hanya pasang plugin yang kamu tulis atau sudah kamu baca seluruhnya.
 3. **Jangan menjalankan kode orang lain di server tanpa isolasi.** Butuh batas CPU, memori, waktu, dan jaringan. Container Docker biasa belum tentu cukup.
 4. **Jangan taruh API key di frontend.** Simpan di backend.
-5. **Ini bukan kotak pasir.** Fitur-fitur ini adalah alat untuk kodemu sendiri, bukan tempat mengeksekusi kode yang tidak dipercaya.
+5. **Izin tulis hanya sebatas yang kamu setujui.** Aksara tidak bisa membaca atau menulis berkas di luar folder yang kamu pilih. Saat memilih folder, hanya buka folder yang kamu percaya, karena Aksara bisa membuat, mengubah nama, dan menghapus berkas di dalamnya.
+6. **Ini bukan kotak pasir.** Fitur-fitur ini adalah alat untuk kodemu sendiri, bukan tempat mengeksekusi kode yang tidak dipercaya.
 
 ## 7. Masalah umum
 
@@ -148,6 +182,10 @@ Aksara dirancang untuk dipakai di komputer sendiri. Beberapa hal yang harus diin
 | Penyorotan sintaks tidak muncul | Nama ekstensi file tidak dikenali CodeMirror; coba file dengan ekstensi yang jelas |
 | Halaman kosong setelah `npm run dev` | Buka konsol browser (F12); biasanya ada error JavaScript di sana |
 | Ctrl+S memunculkan dialog simpan browser | Keymap `Mod-s` belum terpasang dengan benar |
+| Ctrl+S membuka dialog **Simpan sebagai** | Tab belum terhubung ke berkas di disk; ini normal untuk tab baru atau berkas yang dibuka lewat tombol **Buka** |
+| Perubahan tidak masuk ke berkas asli | Browser bukan Chromium (memakai unduhan), atau izin tulis ditolak |
+| Tombol **Buka folder** tidak aktif | Browser bukan Chromium. Pakai Chrome atau Edge |
+| Daftar proyek kosong setelah muat ulang | Izin folder tidak dipulihkan otomatis; klik **Buka folder** dan pilih folder yang sama |
 | `node-pty` gagal dipasang (Level 5) | Linux: butuh `python3`, `make`, `g++`. Windows: butuh Visual Studio Build Tools |
 | Terminal menolak koneksi | Asal halaman tidak cocok. Jalankan Vite di `localhost` atau `127.0.0.1`, bukan alamat IP lain |
 
@@ -158,15 +196,15 @@ Pengerjaan dibagi enam level. Satu level dianggap selesai hanya jika seluruh daf
 | Level | Isi | Status |
 |---|---|---|
 | 1 | Editor dasar: penyorotan sintaks, buka/unduh, tema | Selesai, diuji di browser |
-| 2 | Kelola proyek: tab, file explorer, simpan langsung | Belum mulai |
-| 3 | Kenyamanan: command palette, pengaturan, format kode | Belum mulai |
+| 2 | Kelola proyek: tab, penjelajah folder, simpan langsung, cari proyek | Selesai, diuji otomatis |
+| 3 | Kenyamanan: command palette, pengaturan, format kode | Berikutnya |
 | 4 | Kecerdasan kode: LSP untuk satu bahasa | Belum mulai |
 | 5 | Menjalankan kode: terminal dan runner | Belum mulai |
 | 6 | Lanjutan: debugger, plugin berizin, kolaborasi, AI | Belum mulai |
 
-Level 1 sudah lulus uji manual: berkas `.js`, `.py`, `.cpp`, dan `.html` terbuka dengan warna yang benar di browser, dan `npm run build` berhasil. Yang belum ada adalah test otomatis dan pengujian di banyak browser. Catatan lengkapnya ada di KERANGKA bagian 10.
+Level 2 lulus uji otomatis: 20 unit test (Vitest) dan 15 uji browser (Playwright di Chromium headless). Uji browser memakai folder dan handle tiruan, jadi dialog izin asli, ubah nama, dan hapus di disk tetap perlu dicoba manual sekali. Catatan lengkapnya ada di KERANGKA bagian 10.
 
-Target berikutnya adalah **Level 2**: tab, file explorer, dan simpan langsung ke berkas asli.
+Target berikutnya adalah **Level 3**: command palette, halaman pengaturan, plugin, dan format kode.
 
 ## 9. Untuk pengembang
 

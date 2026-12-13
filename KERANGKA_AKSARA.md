@@ -4,9 +4,9 @@ Dokumen ini adalah **dasar pembangunan** Aksara: keputusan teknis, sistem bahasa
 
 Untuk penjelasan aplikasi dan cara memakainya, buka [README.md](./README.md). Dokumen ini untuk saat menulis kode.
 
-> **Status:** Level 1 **sudah ditulis dan dijalankan**. Bagian 5 berisi salinan berkas asli di proyek. Kode plugin (bagian 6) dan terminal (bagian 7) masih rancangan dan belum diuji.
+> **Status:** Level 1 dan Level 2 **sudah ditulis, dijalankan, dan diuji otomatis**. Bagian 5 berisi salinan berkas asli sampai Level 2. Kode plugin (bagian 6) dan terminal (bagian 7) masih rancangan dan belum diuji.
 
-Isi: [1. Ringkasan](#1-ringkasan) · [2. Keputusan arsitektur](#2-keputusan-arsitektur) · [3. Sistem bahasa](#3-sistem-bahasa) · [4. Struktur folder](#4-struktur-folder) · [5. Kode Level 1](#5-kode-level-1) · [6. Plugin](#6-plugin) · [7. Terminal](#7-terminal) · [8. Keamanan](#8-keamanan) · [9. Roadmap](#9-roadmap) · [10. Verifikasi Level 1](#10-verifikasi-level-1) · [11. Glosarium](#11-glosarium) · [12. Referensi](#12-referensi)
+Isi: [1. Ringkasan](#1-ringkasan) · [2. Keputusan arsitektur](#2-keputusan-arsitektur) · [3. Sistem bahasa](#3-sistem-bahasa) · [4. Struktur folder](#4-struktur-folder) · [5. Kode Level 1 dan Level 2](#5-kode-level-1-dan-level-2) · [6. Plugin](#6-plugin) · [7. Terminal](#7-terminal) · [8. Keamanan](#8-keamanan) · [9. Roadmap](#9-roadmap) · [10. Verifikasi Level 1 dan Level 2](#10-verifikasi-level-1-dan-level-2) · [11. Glosarium](#11-glosarium) · [12. Referensi](#12-referensi)
 
 ---
 
@@ -19,6 +19,7 @@ Aksara adalah editor kode berbasis web. Bagian intinya:
 | Editor | CodeMirror 6 | Level 1 |
 | Build dan dev server | Vite | Level 1 |
 | Penyorotan sintaks | `@codemirror/language-data` | Level 1 |
+| Tab, sesi, dan penjelajah folder | CodeMirror `EditorState`, IndexedDB, File System Access API | Level 2 |
 | Jembatan LSP | Node.js + WebSocket | Level 4 |
 | Terminal | xterm.js + node-pty | Level 5 |
 | Aplikasi desktop | Tauri atau Electron | Level 6 |
@@ -89,10 +90,10 @@ Alternatif yang lebih aman (iframe terpisah + pesan terstruktur) sengaja ditunda
 | Level | Cara |
 |---|---|
 | 1 | Unduh salinan lewat Blob. Tidak menyentuh file asli. |
-| 2 | File System Access API (`showSaveFilePicker`), hanya Chromium, butuh secure context |
+| 2 | File System Access API (`showSaveFilePicker`, handle folder), hanya Chromium, butuh secure context. Sesi tab disimpan di IndexedDB. Firefox dan Safari tetap mengunduh salinan |
 | 6 | Tauri: akses file langsung |
 
-Karena Level 1 hanya mengunduh salinan, aplikasi **wajib** memberi tanda "belum disimpan" supaya pengguna tidak mengira file aslinya sudah berubah.
+Setiap tab **wajib** punya tanda "belum disimpan". Tanpa itu, pengguna bisa mengira berkas asli sudah berubah padahal belum, terutama di browser yang hanya mengunduh salinan.
 
 ---
 
@@ -241,10 +242,42 @@ Dukungan LSP beberapa proyek di atas masih berubah status. **Verifikasi ulang sa
 ```
 editorcode/
 ├── README.md
-└── KERANGKA_AKSARA.md
+├── KERANGKA_AKSARA.md
+├── index.html
+├── styles.css
+├── package.json
+├── playwright.config.js
+├── vitest.config.js
+├── src/
+│   ├── main.js
+│   ├── editor/
+│   │   ├── setup.js      # EditorView, Compartment, keymap
+│   │   └── status.js     # status bar
+│   ├── languages/
+│   │   ├── detect.js     # nama file -> dukungan bahasa
+│   │   └── picker.js     # daftar bahasa untuk pemilihan manual
+│   ├── tabs/
+│   │   ├── model.js      # data tab dan penanda kotor
+│   │   └── ui.js         # tab bar
+│   ├── files/
+│   │   ├── io.js         # baca, simpan, unduh, izin handle
+│   │   ├── store.js      # sesi di IndexedDB
+│   │   └── explorer.js   # penjelajah folder (File System Access API)
+│   ├── search/
+│   │   └── cari.js       # cari di teks dan folder
+│   └── themes/
+│       └── aksara.js     # tema gelap dan terang
+├── tests/
+│   ├── unit/
+│   │   ├── model.test.js
+│   │   └── cari.test.js
+│   └── e2e/
+│       ├── editor.spec.js
+│       └── folder.spec.js
+└── dist/                 # hasil build, tidak disimpan di git
 ```
 
-### 4.2 Target Level 1
+### 4.2 Target Level 1 (sudah tercapai)
 
 ```
 editorcode/
@@ -291,9 +324,9 @@ Folder dibuat saat isinya mulai ditulis, bukan sebelumnya.
 
 ---
 
-## 5. Kode Level 1
+## 5. Kode Level 1 dan Level 2
 
-Bagian ini adalah salinan berkas asli yang **sudah dijalankan** di proyek. Anggap sebagai dokumentasi kode sekaligus rujukan saat mengubahnya.
+Bagian ini adalah salinan berkas asli yang **sudah dijalankan** dan diuji di proyek. Anggap sebagai dokumentasi kode sekaligus rujukan saat mengubahnya.
 
 Perbedaan dari rancangan awal, beserta alasannya:
 
@@ -304,8 +337,20 @@ Perbedaan dari rancangan awal, beserta alasannya:
 | Tema hanya gelap | Dua tema + `localStorage` | Level 1 meminta gelap dan terang |
 | Warna di-hardcode | Variabel CSS | Satu sumber warna, mudah diubah |
 | `revokeObjectURL` langsung | Ditunda 1 detik | Unduhan bisa gagal di sebagian browser |
-| Tanpa petunjuk penyimpanan | Penanda "belum disimpan" | Level 1 hanya mengunduh salinan |
+| Tanpa petunjuk penyimpanan | Penanda "belum disimpan" | Pengguna tidak boleh mengira berkas asli sudah berubah |
 | Hanya deteksi otomatis | Deteksi otomatis + dropdown 143 bahasa | Nama berkas tidak selalu cukup |
+| Satu dokumen, satu `EditorState` | Satu `EditorState` per tab, satu `EditorView` bersama | Riwayat undo terpisah tiap tab tanpa membuat banyak view |
+| Sesi hilang saat muat ulang | Sesi tab di IndexedDB | Nama, isi, bahasa, dan jalur kembali setelah reload |
+| Simpan hanya mengunduh salinan | Handle berkas + File System Access API | Menulis ke berkas asli di Chromium; unduhan tetap jadi cadangan |
+| Tanpa pencarian proyek | Cari di tab terbuka dan folder di disk | Satu tempat untuk menemukan teks di seluruh proyek |
+| Tanpa test otomatis | Vitest 20 unit test + Playwright 15 uji browser | Perubahan tidak merusak alur yang sudah jalan |
+
+Pola Level 2, sebelum masuk ke kode:
+
+- **Satu `EditorView`, satu `EditorState` per tab.** View adalah wadah yang tampil di halaman; state menyimpan dokumen, riwayat undo, dan pilihan. Saat pindah tab, `view.setState()` menukar state. Karena itu `extensions` harus dibuat di dalam `buatEditor`, bukan di tingkat modul.
+- **Sesi adalah data biasa.** Setiap tab disimpan sebagai `{ nama, teks, teksTersimpan, bahasaNama, jalur, handle }`. IndexedDB menampungnya, dengan debounce 400 ms saat mengetik dan simpan langsung setelah aksi penting.
+- **Simpan memakai handle.** Handle berkas (atau folder) adalah pegangan ke lokasi asli. Browser bisa mencabut izinnya kapan saja, jadi setiap simpan memeriksa `queryPermission` dan meminta ulang bila perlu.
+- **Pencarian menggabungkan dua sumber.** Tab yang terbuka dibaca dari memori; sisanya dibaca dari folder di disk. Hasil dideduplikasi lewat `jalur`.
 
 ### 5.1 `index.html`
 
@@ -322,9 +367,10 @@ Perbedaan dari rancangan awal, beserta alasannya:
     <header id="bar">
       <label class="tombol">
         Buka
-        <input type="file" id="open" hidden />
+        <input type="file" id="open" hidden multiple />
       </label>
-      <button id="save" type="button">Unduh</button>
+      <button id="baru" type="button" title="Tab baru">Baru</button>
+      <button id="save" type="button" title="Simpan (Ctrl+S)">Simpan</button>
       <button id="theme" type="button">Tema</button>
       <label class="pilihan">
         Bahasa
@@ -332,7 +378,42 @@ Perbedaan dari rancangan awal, beserta alasannya:
       </label>
       <span id="status"></span>
     </header>
-    <main id="editor"></main>
+
+    <div id="tabbar" role="tablist" aria-label="Berkas terbuka"></div>
+
+    <div id="badan">
+      <aside id="sisi">
+        <section class="sisi-bagian">
+          <div class="sisi-judul">
+            <span>Proyek</span>
+            <span class="sisi-aksi">
+              <button id="pilih-folder" type="button">Buka folder</button>
+              <button id="segarkan" type="button" title="Muat ulang daftar berkas">↻</button>
+            </span>
+          </div>
+          <div class="sisi-alat">
+            <button id="berkas-baru" type="button">+ Berkas</button>
+            <button id="ubah-nama" type="button">Ubah nama</button>
+            <button id="hapus" type="button">Hapus</button>
+          </div>
+          <div id="pohon" class="pohon-wadah"></div>
+          <p id="pesan-folder" class="pesan"></p>
+        </section>
+
+        <section class="sisi-bagian">
+          <div class="sisi-judul"><span>Cari di proyek</span></div>
+          <form id="form-cari" class="form-cari">
+            <input id="kata-cari" type="search" placeholder="kata atau regex" />
+            <button type="submit">Cari</button>
+          </form>
+          <p id="ringkas-cari" class="pesan"></p>
+          <div id="hasil-cari" class="hasil-cari"></div>
+        </section>
+      </aside>
+
+      <main id="editor"></main>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
@@ -346,6 +427,7 @@ Perbedaan dari rancangan awal, beserta alasannya:
   --bg: #0f172a;
   --teks: #e2e8f0;
   --bg-panel: #111c33;
+  --bg-tab: #0b1424;
   --garis: #1e293b;
   --aksen: #38bdf8;
   --editor-bg: #0f172a;
@@ -363,6 +445,7 @@ Perbedaan dari rancangan awal, beserta alasannya:
   --bg: #f8fafc;
   --teks: #1e293b;
   --bg-panel: #f1f5f9;
+  --bg-tab: #e8eef6;
   --garis: #e2e8f0;
   --aksen: #0284c7;
   --editor-bg: #ffffff;
@@ -440,6 +523,69 @@ select {
   white-space: nowrap;
 }
 
+#tabbar {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem 0;
+  overflow-x: auto;
+  background: var(--bg-tab);
+  border-bottom: 1px solid var(--garis);
+  scrollbar-width: thin;
+}
+
+#tabbar:empty {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 14rem;
+  padding: 0.3rem 0.5rem 0.35rem 0.7rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 0.4rem 0.4rem 0 0;
+  background: transparent;
+  color: var(--editor-gutter);
+  white-space: nowrap;
+  flex: none;
+}
+
+.tab:hover {
+  border-color: var(--garis);
+  color: var(--teks);
+}
+
+.tab.aktif {
+  background: var(--editor-bg);
+  border-color: var(--garis);
+  color: var(--teks);
+}
+
+.tab-nama {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab.kotor .tab-nama::before {
+  content: "● ";
+  color: var(--aksen);
+}
+
+.tab-tutup {
+  padding: 0 0.2rem;
+  border-radius: 0.2rem;
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.tab-tutup:hover {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.25);
+}
+
 #editor {
   flex: 1;
   min-height: 0;
@@ -448,6 +594,180 @@ select {
 
 .cm-editor {
   height: 100%;
+}
+
+/* ---------- badan: sisi + editor ---------- */
+
+#badan {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+#sisi {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--garis);
+  font-size: 0.82rem;
+}
+
+#sisi[hidden] {
+  display: none;
+}
+
+.sisi-bagian {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--garis);
+}
+
+.sisi-judul {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: var(--teks);
+}
+
+.sisi-judul button,
+.sisi-alat button,
+.form-cari button {
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+}
+
+.sisi-aksi {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.sisi-alat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.pohon-wadah {
+  min-height: 2rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.pohon {
+  list-style: none;
+  margin: 0;
+  padding-left: 0.75rem;
+}
+
+.pohon-wadah > .pohon {
+  padding-left: 0;
+}
+
+.pohon li {
+  margin: 0;
+}
+
+.entri {
+  display: block;
+  width: 100%;
+  padding: 0.15rem 0.3rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entri:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.entri.terpilih {
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.entri.directory {
+  color: var(--teks);
+}
+
+.entri.file {
+  color: var(--editor-gutter);
+}
+
+.pesan {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--editor-gutter);
+  min-height: 1rem;
+}
+
+.form-cari {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.form-cari input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.hasil-cari {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.hasil {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.3rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.hasil:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.hasil strong {
+  display: block;
+  font-weight: 600;
+  color: var(--teks);
+}
+
+.hasil span {
+  color: var(--editor-gutter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
 }
 ```
 
@@ -549,18 +869,17 @@ import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { temaAksara } from "../themes/aksara.js";
 
-const compartmentBahasa = new Compartment();
-const compartmentTema = new Compartment();
+// Satu EditorView dipakai untuk semua tab. Setiap tab menyimpan EditorState
+// sendiri, sehingga riwayat undo terpisah. Compartment dipakai agar bahasa dan
+// tema bisa diganti tanpa membuat ulang state.
+export function buatEditor({ parent, tema, onSave, onUpdate }) {
+  const compartBahasa = new Compartment();
+  const compartTema = new Compartment();
 
-// Diasumsikan satu editor per halaman. Jika nanti ada tab, array ini harus
-// disimpan per EditorView, bukan di tingkat modul.
-let extensions = [];
-
-export function createEditor({ parent, tema, onSave, onUpdate }) {
-  extensions = [
+  const extensions = [
     basicSetup,
-    compartmentTema.of(temaAksara[tema]),
-    compartmentBahasa.of([]),
+    compartTema.of(temaAksara[tema]),
+    compartBahasa.of([]),
     keymap.of([
       indentWithTab,
       {
@@ -572,24 +891,23 @@ export function createEditor({ parent, tema, onSave, onUpdate }) {
     EditorView.updateListener.of((update) => onUpdate && onUpdate(update)),
   ];
 
-  return new EditorView({
+  const view = new EditorView({
     state: EditorState.create({ doc: "", extensions }),
     parent,
   });
-}
 
-// Mengganti dokumen sekaligus mengosongkan riwayat undo. Ini disengaja:
-// membuka berkas baru bukan kelanjutan dari berkas sebelumnya.
-export function gantiDokumen(view, teks) {
-  view.setState(EditorState.create({ doc: teks, extensions }));
-}
-
-export function pasangBahasa(view, support) {
-  view.dispatch({ effects: compartmentBahasa.reconfigure(support) });
-}
-
-export function pasangTema(view, namaTema) {
-  view.dispatch({ effects: compartmentTema.reconfigure(temaAksara[namaTema]) });
+  return {
+    view,
+    stateBaru(doc) {
+      return EditorState.create({ doc, extensions });
+    },
+    pasangBahasa(support) {
+      view.dispatch({ effects: compartBahasa.reconfigure(support) });
+    },
+    pasangTema(namaTema) {
+      view.dispatch({ effects: compartTema.reconfigure(temaAksara[namaTema]) });
+    },
+  };
 }
 ```
 
@@ -699,6 +1017,38 @@ export function unduhBerkas(teks, nama) {
   // Jangan cabut URL segera; sebagian browser membatalkan unduhan.
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// File System Access API. Hanya tersedia di browser berbasis Chromium.
+export const dukungSimpanLangsung =
+  typeof window !== "undefined" && "showSaveFilePicker" in window;
+
+export async function bacaHandle(handle) {
+  const berkas = await handle.getFile();
+  return { nama: berkas.name, teks: await berkas.text() };
+}
+
+export async function tulisHandle(handle, teks) {
+  const aliran = await handle.createWritable();
+  await aliran.write(teks);
+  await aliran.close();
+}
+
+export async function izinTulis(handle, mintaIzin = false) {
+  if (!handle || typeof handle.queryPermission !== "function") return false;
+  const opsi = { mode: "readwrite" };
+  const status = await handle.queryPermission(opsi);
+  if (status === "granted") return true;
+  if (!mintaIzin) return false;
+  try {
+    return (await handle.requestPermission(opsi)) === "granted";
+  } catch {
+    return false;
+  }
+}
+
+export async function pilihTujuanSimpan(nama) {
+  return window.showSaveFilePicker({ suggestedName: nama });
+}
 ```
 
 ### 5.8 `src/languages/picker.js`
@@ -739,50 +1089,309 @@ Dropdown diisi sekali saat halaman dimuat. Isinya 143 bahasa, diurutkan menurut 
 ### 5.9 `src/main.js`
 
 ```js
-import {
-  createEditor,
-  gantiDokumen,
-  pasangBahasa,
-  pasangTema,
-} from "./editor/setup.js";
+import { buatEditor } from "./editor/setup.js";
 import { buatStatus } from "./editor/status.js";
 import { muatBahasa } from "./languages/detect.js";
 import { isiDaftarBahasa, muatPilihan } from "./languages/picker.js";
-import { bacaBerkas, unduhBerkas } from "./files/io.js";
+import {
+  bacaBerkas,
+  bacaHandle,
+  dukungSimpanLangsung,
+  izinTulis,
+  pilihTujuanSimpan,
+  tulisHandle,
+  unduhBerkas,
+} from "./files/io.js";
+import { buatPenjelajah, dukungFolder } from "./files/explorer.js";
+import { cariDiFolder, cariDiTeks } from "./search/cari.js";
+import {
+  adaYangKotor,
+  buatTab,
+  cariTab,
+  kotor,
+  namaBelumDipakai,
+  tabDariData,
+} from "./tabs/model.js";
+import { buatTabBar } from "./tabs/ui.js";
+import { muatSesi, simpanSesi } from "./files/store.js";
 
-const status = buatStatus(document.querySelector("#status"));
-const inputBuka = document.querySelector("#open");
-const tombolSimpan = document.querySelector("#save");
-const tombolTema = document.querySelector("#theme");
-const pilihanBahasa = document.querySelector("#bahasa");
+const el = {
+  status: document.querySelector("#status"),
+  buka: document.querySelector("#open"),
+  baru: document.querySelector("#baru"),
+  simpan: document.querySelector("#save"),
+  tema: document.querySelector("#theme"),
+  bahasa: document.querySelector("#bahasa"),
+  tabbar: document.querySelector("#tabbar"),
+  editor: document.querySelector("#editor"),
+  pilihFolder: document.querySelector("#pilih-folder"),
+  segarkan: document.querySelector("#segarkan"),
+  berkasBaru: document.querySelector("#berkas-baru"),
+  ubahNama: document.querySelector("#ubah-nama"),
+  hapus: document.querySelector("#hapus"),
+  pohon: document.querySelector("#pohon"),
+  pesanFolder: document.querySelector("#pesan-folder"),
+  formCari: document.querySelector("#form-cari"),
+  kataCari: document.querySelector("#kata-cari"),
+  hasilCari: document.querySelector("#hasil-cari"),
+  ringkasCari: document.querySelector("#ringkas-cari"),
+};
 
-let namaBerkas = "untitled.txt";
-let isiTersimpan = "";
+const status = buatStatus(el.status);
+const tabs = [];
+let idAktif = null;
 let temaAktif = bacaTemaAwal();
 let nomorPermintaan = 0;
+let timerSimpan = null;
 
 document.documentElement.dataset.theme = temaAktif;
-isiDaftarBahasa(pilihanBahasa);
+isiDaftarBahasa(el.bahasa);
 
-let view = null;
-view = createEditor({
-  parent: document.querySelector("#editor"),
+const editor = buatEditor({
+  parent: el.editor,
   tema: temaAktif,
-  onSave: simpan,
-  onUpdate(update) {
-    if (update.docChanged) {
-      status.setKotor(view.state.doc.toString() !== isiTersimpan);
-    }
-    if (update.docChanged || update.selectionSet) {
-      const posisi = update.state.selection.main.head;
-      const baris = update.state.doc.lineAt(posisi);
-      status.setKursor(baris.number, posisi - baris.from + 1);
-    }
+  onSave: () => {
+    void simpanTabAktif();
+    return true;
   },
+  onUpdate: saatBerubah,
+});
+const view = editor.view;
+
+const tabbar = buatTabBar(el.tabbar, {
+  onPilih: (id) => aktifkan(id),
+  onTutup: (id) => tutupTab(id),
 });
 
-status.setBerkas(namaBerkas);
-status.setKursor(1, 1);
+const penjelajah = buatPenjelajah({
+  elemen: el.pohon,
+  onPesan: (teks) => {
+    el.pesanFolder.textContent = teks;
+  },
+  onBukaBerkas: (handle, nama, jalur) => bukaHandle(handle, nama, jalur),
+});
+
+if (!dukungFolder) {
+  el.pilihFolder.disabled = true;
+  el.pilihFolder.title = "Membuka folder hanya tersedia di browser Chromium";
+  el.berkasBaru.disabled = true;
+  el.ubahNama.disabled = true;
+  el.hapus.disabled = true;
+}
+
+// ---------- pengelolaan tab ----------
+
+function tabAktif() {
+  return idAktif ? cariTab(tabs, idAktif) : null;
+}
+
+function saatBerubah(update) {
+  const tab = tabAktif();
+  if (!tab) return;
+
+  if (update.docChanged) {
+    tab.doc = update.state.doc;
+    status.setKotor(kotor(tab));
+    tabbar.gambar(tabs, idAktif);
+    jadwalkanSimpan();
+  }
+
+  if (update.docChanged || update.selectionSet) {
+    const posisi = update.state.selection.main.head;
+    const baris = update.state.doc.lineAt(posisi);
+    tab.baris = baris.number;
+    tab.kolom = posisi - baris.from + 1;
+    status.setKursor(tab.baris, tab.kolom);
+  }
+}
+
+function aktifkan(id) {
+  const tujuan = cariTab(tabs, id);
+  if (!tujuan || id === idAktif) return;
+
+  const lama = tabAktif();
+  if (lama) {
+    lama.state = view.state;
+    lama.doc = view.state.doc;
+  }
+
+  idAktif = id;
+
+  if (tujuan.state) {
+    view.setState(tujuan.state);
+  } else {
+    tujuan.state = editor.stateBaru(tujuan.doc);
+    view.setState(tujuan.state);
+  }
+
+  editor.pasangTema(temaAktif);
+  tujuan.state = view.state;
+
+  status.setBerkas(tujuan.nama);
+  status.setKotor(kotor(tujuan));
+  status.setKursor(tujuan.baris, tujuan.kolom);
+  status.setBahasa(tujuan.labelBahasa);
+  el.bahasa.value = tujuan.bahasaNama;
+  tabbar.gambar(tabs, idAktif);
+  void terapkanBahasa(tujuan);
+  view.focus();
+}
+
+function tambahTab({ nama, teks = "", handle = null, jalur = null }) {
+  const tab = buatTab({ nama, teks, handle, jalur });
+  tabs.push(tab);
+  aktifkan(tab.id);
+  jadwalkanSimpan();
+  return tab;
+}
+
+function buatTabKosong() {
+  return tambahTab({ nama: namaBelumDipakai(tabs) });
+}
+
+function tutupTab(id) {
+  const i = tabs.findIndex((t) => t.id === id);
+  if (i < 0) return;
+
+  const tab = tabs[i];
+  if (kotor(tab) && !confirm(`"${tab.nama}" punya perubahan yang belum disimpan. Tutup?`)) {
+    return;
+  }
+
+  tabs.splice(i, 1);
+
+  if (idAktif === id) {
+    idAktif = null;
+    const berikut = tabs[i] ?? tabs[i - 1] ?? null;
+    if (berikut) aktifkan(berikut.id);
+    else buatTabKosong();
+  } else {
+    tabbar.gambar(tabs, idAktif);
+  }
+
+  void simpanSekarang();
+}
+
+async function tabDenganHandle(handle) {
+  for (const t of tabs) {
+    if (!t.handle) continue;
+    if (t.handle === handle) return t;
+    if (typeof t.handle.isSameEntry === "function") {
+      try {
+        if (await t.handle.isSameEntry(handle)) return t;
+      } catch {
+        // bukan handle yang sama, lanjut
+      }
+    }
+  }
+  return null;
+}
+
+async function bukaHandle(handle, nama, jalur) {
+  const sudah = await tabDenganHandle(handle);
+  if (sudah) {
+    aktifkan(sudah.id);
+    return sudah;
+  }
+  const { teks } = await bacaHandle(handle);
+  return tambahTab({ nama, teks, handle, jalur });
+}
+
+// ---------- bahasa ----------
+
+async function terapkanBahasa(tab) {
+  const nomor = ++nomorPermintaan;
+  const hasil = tab.bahasaNama
+    ? await muatPilihan(tab.bahasaNama)
+    : await muatBahasa(tab.nama);
+  if (nomor !== nomorPermintaan || tab.id !== idAktif) return;
+
+  editor.pasangBahasa(hasil.support);
+  tab.state = view.state;
+  tab.labelBahasa = hasil.label;
+  status.setBahasa(hasil.label);
+}
+
+// ---------- simpan ----------
+
+async function simpanTabAktif() {
+  const tab = tabAktif();
+  if (!tab) return true;
+
+  const teks = view.state.doc.toString();
+
+  try {
+    if (tab.handle) {
+      const boleh = await izinTulis(tab.handle, true);
+      if (!boleh) {
+        tab.handle = null;
+        throw new Error("Izin menulis ke berkas ditolak");
+      }
+      await tulisHandle(tab.handle, teks);
+    } else if (dukungSimpanLangsung) {
+      const handle = await pilihTujuanSimpan(tab.nama);
+      await tulisHandle(handle, teks);
+      tab.handle = handle;
+      // Tujuan simpan bebas (Save As), jadi jalur proyek tidak lagi berlaku.
+      tab.jalur = null;
+      if (handle.name && handle.name !== tab.nama) {
+        tab.nama = handle.name;
+        status.setBerkas(tab.nama);
+        void terapkanBahasa(tab);
+      }
+    } else {
+      unduhBerkas(teks, tab.nama);
+    }
+
+    tab.docTersimpan = view.state.doc;
+    status.setKotor(false);
+    tabbar.gambar(tabs, idAktif);
+    void simpanSekarang();
+  } catch (galat) {
+    if (galat?.name !== "AbortError") {
+      alert(`Gagal menyimpan: ${galat?.message ?? galat}`);
+    }
+  }
+
+  return true;
+}
+
+// ---------- sesi ----------
+
+function kumpulkanSesi() {
+  const aktif = tabAktif();
+  if (aktif) {
+    aktif.state = view.state;
+    aktif.doc = view.state.doc;
+  }
+
+  return {
+    idAktif,
+    tabs: tabs.map((tab) => ({
+      id: tab.id,
+      nama: tab.nama,
+      teks: tab.doc.toString(),
+      teksTersimpan: tab.docTersimpan.toString(),
+      bahasaNama: tab.bahasaNama,
+      jalur: tab.jalur,
+      handle: tab.handle ?? null,
+    })),
+  };
+}
+
+function simpanSekarang() {
+  clearTimeout(timerSimpan);
+  return simpanSesi(kumpulkanSesi()).catch((galat) =>
+    console.warn("Gagal menyimpan sesi:", galat),
+  );
+}
+
+function jadwalkanSimpan() {
+  clearTimeout(timerSimpan);
+  timerSimpan = setTimeout(simpanSekarang, 400);
+}
+
+// ---------- tema ----------
 
 function bacaTemaAwal() {
   const tersimpan = localStorage.getItem("aksara-tema");
@@ -790,77 +1399,738 @@ function bacaTemaAwal() {
   return matchMedia("(prefers-color-scheme: light)").matches ? "terang" : "gelap";
 }
 
-function adaPerubahan() {
-  return view.state.doc.toString() !== isiTersimpan;
-}
-
-function simpan() {
-  const isi = view.state.doc.toString();
-  unduhBerkas(isi, namaBerkas);
-  isiTersimpan = isi;
-  status.setKotor(false);
-  return true;
-}
-
-tombolSimpan.addEventListener("click", simpan);
-
-tombolTema.addEventListener("click", () => {
+el.tema.addEventListener("click", () => {
   temaAktif = temaAktif === "gelap" ? "terang" : "gelap";
   document.documentElement.dataset.theme = temaAktif;
   localStorage.setItem("aksara-tema", temaAktif);
-  pasangTema(view, temaAktif);
+  editor.pasangTema(temaAktif);
+  const tab = tabAktif();
+  if (tab) tab.state = view.state;
 });
 
-inputBuka.addEventListener("change", async (e) => {
-  const berkas = e.target.files?.[0];
+// ---------- interaksi dasar ----------
+
+el.buka.addEventListener("change", async (e) => {
+  const daftar = [...(e.target.files ?? [])];
   e.target.value = "";
-  if (!berkas) return;
-
-  if (adaPerubahan() && !confirm("Ada perubahan yang belum diunduh. Lanjut?")) {
-    return;
+  for (const berkas of daftar) {
+    const { nama, teks } = await bacaBerkas(berkas);
+    tambahTab({ nama, teks });
   }
-
-  const { nama, teks } = await bacaBerkas(berkas);
-  namaBerkas = nama;
-  isiTersimpan = teks;
-  gantiDokumen(view, teks);
-  status.setBerkas(nama);
-  status.setKotor(false);
-  pilihanBahasa.value = "";
-  await terapkanBahasa(nama);
 });
 
-pilihanBahasa.addEventListener("change", async () => {
-  const nama = pilihanBahasa.value;
-  if (!nama) {
-    await terapkanBahasa(namaBerkas);
-    return;
-  }
+el.baru.addEventListener("click", () => buatTabKosong());
+el.simpan.addEventListener("click", () => void simpanTabAktif());
 
-  const nomor = ++nomorPermintaan;
-  const hasil = await muatPilihan(nama);
-  if (nomor !== nomorPermintaan || !hasil) return;
-  pasangBahasa(view, hasil.support);
-  status.setBahasa(hasil.label);
+el.bahasa.addEventListener("change", async () => {
+  const tab = tabAktif();
+  if (!tab) return;
+  tab.bahasaNama = el.bahasa.value;
+  await terapkanBahasa(tab);
+  void simpanSekarang();
 });
 
 window.addEventListener("beforeunload", (e) => {
-  if (adaPerubahan()) {
+  if (adaYangKotor(tabs)) {
     e.preventDefault();
-    e.returnValue = ""; // masih dibutuhkan sebagian browser
+    e.returnValue = "";
   }
 });
 
-async function terapkanBahasa(nama) {
-  const nomor = ++nomorPermintaan;
-  const { support, label } = await muatBahasa(nama);
-  if (nomor !== nomorPermintaan) return; // sudah ada permintaan yang lebih baru
-  pasangBahasa(view, support);
-  status.setBahasa(label);
+// ---------- penjelajah folder ----------
+
+el.pilihFolder.addEventListener("click", async () => {
+  try {
+    await penjelajah.pilihFolder();
+    el.pesanFolder.textContent = "";
+  } catch (galat) {
+    if (galat?.name !== "AbortError") {
+      el.pesanFolder.textContent = `Gagal membuka folder: ${galat?.message ?? galat}`;
+    }
+  }
+});
+
+el.segarkan.addEventListener("click", () => void penjelajah.segarkan());
+
+el.berkasBaru.addEventListener("click", async () => {
+  const nama = prompt("Nama berkas baru:");
+  if (!nama) return;
+  try {
+    const { handle, jalur } = await penjelajah.berkasBaru(nama);
+    await bukaHandle(handle, nama, jalur);
+  } catch (galat) {
+    alert(`Gagal membuat berkas: ${galat?.message ?? galat}`);
+  }
+});
+
+el.ubahNama.addEventListener("click", async () => {
+  const pilihan = penjelajah.terpilih();
+  if (!pilihan) {
+    alert("Pilih berkas di daftar proyek dulu.");
+    return;
+  }
+
+  const baru = prompt(`Nama baru untuk ${pilihan.nama}:`, pilihan.nama);
+  if (!baru || baru === pilihan.nama) return;
+
+  try {
+    const hasil = await penjelajah.ubahNama(baru);
+    // Tab yang terbuka masih memegang handle lama. Ganti dengan handle baru
+    // supaya simpan berikutnya menulis ke berkas yang benar.
+    const tab = await tabDenganHandle(pilihan.handle);
+    if (tab) {
+      tab.nama = baru;
+      tab.jalur = hasil.jalur;
+      tab.handle = hasil.handle;
+      if (tab.id === idAktif) status.setBerkas(baru);
+      tabbar.gambar(tabs, idAktif);
+      void terapkanBahasa(tab);
+      void simpanSekarang();
+    }
+  } catch (galat) {
+    alert(`Gagal mengubah nama: ${galat?.message ?? galat}`);
+  }
+});
+
+el.hapus.addEventListener("click", async () => {
+  if (!penjelajah.terpilih()) {
+    alert("Pilih berkas atau folder di daftar proyek dulu.");
+    return;
+  }
+  try {
+    await penjelajah.hapus();
+  } catch (galat) {
+    alert(`Gagal menghapus: ${galat?.message ?? galat}`);
+  }
+});
+
+// ---------- cari di proyek ----------
+
+el.formCari.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await jalankanCari(el.kataCari.value);
+});
+
+async function jalankanCari(kata) {
+  const pola = kata.trim();
+  el.hasilCari.replaceChildren();
+
+  if (!pola) {
+    el.ringkasCari.textContent = "";
+    return;
+  }
+
+  el.ringkasCari.textContent = "Mencari…";
+
+  const hasil = [];
+  const jalurTerbuka = new Set(tabs.map((t) => t.jalur).filter(Boolean));
+
+  for (const tab of tabs) {
+    for (const m of cariDiTeks(tab.doc.toString(), pola, { batas: 20 })) {
+      hasil.push({
+        nama: tab.nama,
+        jalur: tab.jalur,
+        baris: m.baris,
+        kolom: m.kolom,
+        cuplikan: m.cuplikan,
+        tabId: tab.id,
+      });
+    }
+  }
+
+  const akar = penjelajah.akar();
+  if (akar) {
+    const dariDisk = await cariDiFolder(akar, pola, { batas: 80, maksBerkas: 200 });
+    for (const m of dariDisk) {
+      if (jalurTerbuka.has(m.jalur)) continue;
+      hasil.push(m);
+    }
+  }
+
+  el.ringkasCari.textContent = hasil.length
+    ? `${hasil.length} hasil${hasil.length > 100 ? " (ditampilkan 100)" : ""}`
+    : "Tidak ditemukan.";
+
+  for (const m of hasil.slice(0, 100)) {
+    const tombol = document.createElement("button");
+    tombol.type = "button";
+    tombol.className = "hasil";
+
+    const judul = document.createElement("strong");
+    judul.textContent = `${m.jalur ?? m.nama}:${m.baris}`;
+
+    const isi = document.createElement("span");
+    isi.textContent = m.cuplikan;
+
+    tombol.append(judul, isi);
+    tombol.addEventListener("click", () => void lompatKe(m));
+    el.hasilCari.append(tombol);
+  }
+}
+
+async function lompatKe(m) {
+  let tab = m.tabId ? cariTab(tabs, m.tabId) : null;
+  if (!tab && m.handle) tab = await tabDenganHandle(m.handle);
+  if (!tab && m.handle) {
+    const { teks } = await bacaHandle(m.handle);
+    tab = tambahTab({ nama: m.nama, teks, handle: m.handle, jalur: m.jalur });
+  }
+  if (!tab) return;
+
+  aktifkan(tab.id);
+
+  const doc = view.state.doc;
+  const nomorBaris = Math.min(Math.max(1, m.baris ?? 1), doc.lines);
+  const posisi = Math.min(
+    doc.line(nomorBaris).from + Math.max(0, (m.kolom ?? 1) - 1),
+    doc.length,
+  );
+  view.dispatch({ selection: { anchor: posisi }, scrollIntoView: true });
+  view.focus();
+}
+
+// ---------- mulai ----------
+
+async function mulai() {
+  let data = null;
+  try {
+    data = await muatSesi();
+  } catch {
+    // Penyimpanan sesi tidak tersedia; mulai kosong.
+  }
+
+  if (data?.tabs?.length) {
+    const dipulihkan = [];
+    for (const isi of data.tabs) {
+      try {
+        dipulihkan.push(tabDariData(isi));
+      } catch {
+        // lewati data tab yang rusak
+      }
+    }
+    if (dipulihkan.length) {
+      tabs.push(...dipulihkan);
+      const target =
+        data.idAktif && cariTab(tabs, data.idAktif) ? data.idAktif : tabs[0].id;
+      aktifkan(target);
+      return;
+    }
+  }
+
+  buatTabKosong();
+}
+
+void mulai();
+```
+
+### 5.10 `src/tabs/model.js`
+
+Model tab sengaja dipisah dari UI dan dari CodeMirror. Fungsinya kecil dan murni, sehingga bisa diuji tanpa browser. `doc` dan `docTersimpan` memakai `Text` dari CodeMirror: perbandingan `eq` murah, dan isi dokumen bisa dibagi dengan `EditorState` tanpa salinan.
+
+```js
+import { Text } from "@codemirror/state";
+
+let nomor = 0;
+
+export function buatTab({ nama, teks = "", handle = null, bahasaNama = "", jalur = null }) {
+  const doc = Text.of(teks.split("\n"));
+  return {
+    id: `tab-${++nomor}`,
+    nama,
+    doc,
+    docTersimpan: doc,
+    handle,
+    jalur, // jalur relatif jika dibuka dari folder proyek
+    bahasaNama, // "" berarti otomatis dari nama berkas
+    labelBahasa: "Teks biasa",
+    baris: 1,
+    kolom: 1,
+    state: null, // EditorState, diisi saat tab pertama kali dibuka
+  };
+}
+
+export function tabDariData(data) {
+  const tab = buatTab({
+    nama: data.nama ?? "untitled.txt",
+    teks: typeof data.teks === "string" ? data.teks : "",
+    handle: data.handle ?? null,
+    bahasaNama: data.bahasaNama ?? "",
+    jalur: data.jalur ?? null,
+  });
+  if (typeof data.teksTersimpan === "string") {
+    tab.docTersimpan = Text.of(data.teksTersimpan.split("\n"));
+  }
+  return tab;
+}
+
+export function kotor(tab) {
+  return !tab.doc.eq(tab.docTersimpan);
+}
+
+export function cariTab(tabs, id) {
+  return tabs.find((t) => t.id === id) ?? null;
+}
+
+export function namaBelumDipakai(tabs, dasar = "untitled") {
+  const terpakai = new Set(tabs.map((t) => t.nama));
+  let calon = `${dasar}.txt`;
+  let n = 1;
+  while (terpakai.has(calon)) {
+    n += 1;
+    calon = `${dasar}-${n}.txt`;
+  }
+  return calon;
+}
+
+export function adaYangKotor(tabs) {
+  return tabs.some(kotor);
 }
 ```
 
-### 5.10 Jebakan yang sudah ditangani
+### 5.11 `src/tabs/ui.js`
+
+Tab bar hanya menggambar ulang dari data. Tidak ada state di dalamnya. Tombol tab memakai `role="tab"` agar pembaca layar dan uji otomatis bisa menemukannya. Tombol tutup berada di dalam tab, jadi klik tutup memanggil `stopPropagation` supaya tidak ikut memilih tab.
+
+```js
+import { kotor } from "./model.js";
+
+export function buatTabBar(elemen, { onPilih, onTutup }) {
+  return {
+    gambar(tabs, idAktif) {
+      elemen.replaceChildren(
+        ...tabs.map((tab) => {
+          const tombol = document.createElement("button");
+          tombol.type = "button";
+          tombol.className = "tab";
+          tombol.setAttribute("role", "tab");
+          tombol.setAttribute("aria-selected", String(tab.id === idAktif));
+          tombol.title = tab.nama;
+          if (tab.id === idAktif) tombol.classList.add("aktif");
+          if (kotor(tab)) tombol.classList.add("kotor");
+
+          const nama = document.createElement("span");
+          nama.className = "tab-nama";
+          nama.textContent = tab.nama;
+
+          const silang = document.createElement("span");
+          silang.className = "tab-tutup";
+          silang.textContent = "×";
+          silang.setAttribute("role", "button");
+          silang.setAttribute("aria-label", `Tutup ${tab.nama}`);
+          silang.tabIndex = -1;
+          silang.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onTutup(tab.id);
+          });
+
+          tombol.append(nama, silang);
+          tombol.addEventListener("click", () => onPilih(tab.id));
+          return tombol;
+        }),
+      );
+    },
+  };
+}
+```
+
+### 5.12 `src/files/store.js`
+
+Sesi disimpan di IndexedDB, bukan `localStorage`, karena isi dokumen bisa besar dan handle berkas adalah objek terstruktur yang tidak bisa disimpan sebagai teks. Jika browser menolak menyimpan handle (`DataCloneError`), sesi disimpan ulang tanpa handle: isi tab tetap selamat, hanya hubungan ke berkas di disk yang hilang.
+
+```js
+const NAMA_DB = "aksara";
+const NAMA_TABEL = "sesi";
+const KUNCI = "terakhir";
+const VERSI = 1;
+
+let janjiDb = null;
+
+function bukaDb() {
+  if (!janjiDb) {
+    janjiDb = new Promise((selesai, gagal) => {
+      const permintaan = indexedDB.open(NAMA_DB, VERSI);
+      permintaan.onupgradeneeded = () => {
+        const db = permintaan.result;
+        if (!db.objectStoreNames.contains(NAMA_TABEL)) {
+          db.createObjectStore(NAMA_TABEL);
+        }
+      };
+      permintaan.onsuccess = () => selesai(permintaan.result);
+      permintaan.onerror = () => gagal(permintaan.error);
+    });
+  }
+  return janjiDb;
+}
+
+async function jalankan(mode, fn) {
+  const db = await bukaDb();
+  return new Promise((selesai, gagal) => {
+    const tx = db.transaction(NAMA_TABEL, mode);
+    const permintaan = fn(tx.objectStore(NAMA_TABEL));
+    tx.oncomplete = () => selesai(permintaan ? permintaan.result : undefined);
+    tx.onerror = () => gagal(tx.error);
+    tx.onabort = () => gagal(tx.error);
+  });
+}
+
+export async function simpanSesi(data) {
+  try {
+    await jalankan("readwrite", (tabel) => tabel.put(data, KUNCI));
+  } catch (galat) {
+    // File handle tidak selalu bisa disimpan. Simpan sisanya saja.
+    if (galat?.name !== "DataCloneError") throw galat;
+    const tanpaHandle = {
+      ...data,
+      tabs: data.tabs.map(({ handle, ...sisa }) => sisa),
+    };
+    await jalankan("readwrite", (tabel) => tabel.put(tanpaHandle, KUNCI));
+  }
+}
+
+export async function muatSesi() {
+  try {
+    return await jalankan("readonly", (tabel) => tabel.get(KUNCI));
+  } catch {
+    return null;
+  }
+}
+```
+
+### 5.13 `src/files/explorer.js`
+
+Penjelajah folder memakai File System Access API. Folder seperti `node_modules`, `.git`, dan `dist` dilewati agar pohon tidak penuh. Kedalaman dibatasi 4 tingkat. Mengubah nama dilakukan dengan membaca berkas, membuat berkas baru, menulis, lalu menghapus yang lama, karena `move()` belum tersedia seragam di semua browser.
+
+```js
+// Penjelajah folder memakai File System Access API (Chromium).
+// Di browser lain, bagian ini diganti pesan bahwa fitur tidak tersedia.
+
+const ABAIKAN = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".cache",
+  "venv",
+  ".venv",
+  "__pycache__",
+  ".next",
+  "target",
+  ".idea",
+  ".vscode",
+]);
+
+const KEDALAMAN_MAKS = 4;
+
+export const dukungFolder =
+  typeof window !== "undefined" && "showDirectoryPicker" in window;
+
+export async function daftarEntri(dir) {
+  const hasil = [];
+  for await (const [nama, handle] of dir.entries()) {
+    if (ABAIKAN.has(nama)) continue;
+    hasil.push({ nama, jenis: handle.kind, handle });
+  }
+  hasil.sort((a, b) => {
+    if (a.jenis !== b.jenis) return a.jenis === "directory" ? -1 : 1;
+    return a.nama.localeCompare(b.nama);
+  });
+  return hasil;
+}
+
+export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
+  let akar = null;
+  let terpilih = null; // { dir, nama, jenis, handle }
+  let barisTerpilih = null;
+
+  function tandai(baris) {
+    if (barisTerpilih) barisTerpilih.classList.remove("terpilih");
+    barisTerpilih = baris;
+    barisTerpilih?.classList.add("terpilih");
+  }
+
+  function pesan(teks) {
+    if (onPesan) onPesan(teks);
+  }
+
+  async function buatCabang(dir, jalurInduk, level) {
+    const ul = document.createElement("ul");
+    ul.className = "pohon";
+
+    let entri;
+    try {
+      entri = await daftarEntri(dir);
+    } catch (galat) {
+      pesan(`Tidak bisa membaca folder: ${galat.message}`);
+      return ul;
+    }
+
+    for (const e of entri) {
+      const li = document.createElement("li");
+      const baris = document.createElement("button");
+      baris.type = "button";
+      baris.className = `entri ${e.jenis}`;
+      baris.textContent = (e.jenis === "directory" ? "▸ " : "") + e.nama;
+      baris.title = e.nama;
+      li.append(baris);
+      ul.append(li);
+
+      const jalur = jalurInduk ? `${jalurInduk}/${e.nama}` : e.nama;
+
+      if (e.jenis === "directory") {
+        let terbuka = false;
+        let anak = null;
+
+        baris.addEventListener("click", async () => {
+          terpilih = { dir, jalur, ...e };
+          tandai(baris);
+          onPilih?.(terpilih);
+
+          if (!terbuka) {
+            baris.textContent = `▾ ${e.nama}`;
+            if (level + 1 > KEDALAMAN_MAKS) {
+              pesan("Folder terlalu dalam untuk ditampilkan.");
+              return;
+            }
+            anak = await buatCabang(e.handle, jalur, level + 1);
+            anak.classList.add("anak");
+            li.append(anak);
+            terbuka = true;
+          } else {
+            baris.textContent = `▸ ${e.nama}`;
+            anak?.remove();
+            anak = null;
+            terbuka = false;
+          }
+        });
+      } else {
+        baris.addEventListener("click", async () => {
+          terpilih = { dir, jalur, ...e };
+          tandai(baris);
+          onPilih?.(terpilih);
+          try {
+            await onBukaBerkas(e.handle, e.nama, jalur);
+          } catch (galat) {
+            pesan(`Gagal membuka ${e.nama}: ${galat.message}`);
+          }
+        });
+      }
+    }
+
+    return ul;
+  }
+
+  // Folder tujuan untuk berkas baru: folder yang dipilih, atau folder
+  // induk dari berkas yang dipilih, atau akar proyek.
+  function lokasiTulis() {
+    if (terpilih?.jenis === "directory") {
+      return { dir: terpilih.handle, awalan: `${terpilih.jalur}/` };
+    }
+    if (terpilih?.jenis === "file") {
+      const potong = terpilih.jalur.lastIndexOf("/") + 1;
+      return { dir: terpilih.dir, awalan: terpilih.jalur.slice(0, potong) };
+    }
+    return { dir: akar, awalan: "" };
+  }
+
+  async function gambar() {
+    elemen.replaceChildren();
+    terpilih = null;
+    barisTerpilih = null;
+
+    if (!akar) {
+      elemen.textContent = dukungFolder
+        ? "Belum ada folder. Pilih Buka folder."
+        : "Membuka folder hanya tersedia di browser Chromium.";
+      return;
+    }
+
+    elemen.append(await buatCabang(akar, "", 0));
+  }
+
+  return {
+    dukung: dukungFolder,
+    akar: () => akar,
+    terpilih: () => terpilih,
+
+    async pilihFolder() {
+      if (!dukungFolder) return null;
+      akar = await window.showDirectoryPicker({ mode: "readwrite" });
+      await gambar();
+      return akar;
+    },
+
+    async segarkan() {
+      await gambar();
+    },
+
+    async berkasBaru(nama) {
+      if (!akar) throw new Error("Belum ada folder yang dibuka");
+      const { dir, awalan } = lokasiTulis();
+      const handle = await dir.getFileHandle(nama, { create: true });
+      await gambar();
+      return { handle, jalur: `${awalan}${nama}` };
+    },
+
+    async hapus() {
+      if (!terpilih) throw new Error("Pilih berkas atau folder dulu");
+      const { dir, nama, jenis } = terpilih;
+      const yakin = confirm(
+        jenis === "directory"
+          ? `Hapus folder "${nama}" beserta isinya?`
+          : `Hapus berkas "${nama}"?`,
+      );
+      if (!yakin) return false;
+      await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      await gambar();
+      return true;
+    },
+
+    async ubahNama(namaBaru) {
+      if (!terpilih) throw new Error("Pilih berkas dulu");
+      if (terpilih.jenis !== "file") {
+        throw new Error("Mengubah nama folder belum didukung");
+      }
+
+      const { dir, nama, handle, jalur } = terpilih;
+      const berkas = await handle.getFile();
+      const teks = await berkas.text();
+      const baru = await dir.getFileHandle(namaBaru, { create: true });
+      const aliran = await baru.createWritable();
+      await aliran.write(teks);
+      await aliran.close();
+      await dir.removeEntry(nama);
+      await gambar();
+      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
+      return { handle: baru, jalur: `${awalan}${namaBaru}` };
+    },
+  };
+}
+```
+
+### 5.14 `src/search/cari.js`
+
+Pencarian berjalan di dua tempat: teks tab yang sudah ada di memori, dan berkas di folder proyek. `cariDiTeks` tidak membedakan huruf besar-kecil, mendukung regex opsional, dan memotong cuplikan menjadi 160 karakter. `cariDiFolder` hanya membaca berkas teks yang dikenal, maksimal 1 MB per berkas, 200 berkas, dan 80 hasil.
+
+```js
+import { daftarEntri } from "../files/explorer.js";
+
+const EKSTENSI_TEKS = new Set([
+  "js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "rb", "go", "rs",
+  "c", "h", "cpp", "hpp", "cc", "cxx", "cs", "java", "kt", "kts",
+  "php", "lua", "sh", "bash", "zsh", "html", "htm", "css", "scss",
+  "less", "json", "md", "markdown", "txt", "yml", "yaml", "toml",
+  "xml", "sql", "dart", "swift", "vue", "svelte", "ini", "cfg",
+  "conf", "env", "gradle", "cmake",
+]);
+
+const NAMA_TEKS = new Set(["Dockerfile", "Makefile", ".gitignore", ".editorconfig", "LICENSE"]);
+
+const BATAS_UKURAN = 1024 * 1024;
+
+function potong(teks) {
+  const rapi = teks.trim();
+  return rapi.length > 160 ? `${rapi.slice(0, 160)}…` : rapi;
+}
+
+export function cariDiTeks(teks, pola, { regex = false, batas = 50 } = {}) {
+  const hasil = [];
+  if (!pola) return hasil;
+
+  let pencari = null;
+  if (regex) {
+    try {
+      pencari = new RegExp(pola, "gi");
+    } catch {
+      return hasil;
+    }
+  }
+
+  const baris = teks.split("\n");
+  const kataRendah = regex ? "" : pola.toLowerCase();
+
+  for (let i = 0; i < baris.length && hasil.length < batas; i++) {
+    const isi = baris[i];
+
+    if (regex) {
+      pencari.lastIndex = 0;
+      let cocok;
+      while ((cocok = pencari.exec(isi)) && hasil.length < batas) {
+        hasil.push({ baris: i + 1, kolom: cocok.index + 1, cuplikan: potong(isi) });
+        if (cocok[0].length === 0) pencari.lastIndex += 1;
+      }
+      continue;
+    }
+
+    const isiRendah = isi.toLowerCase();
+    let dari = 0;
+    while (hasil.length < batas) {
+      const posisi = isiRendah.indexOf(kataRendah, dari);
+      if (posisi < 0) break;
+      hasil.push({ baris: i + 1, kolom: posisi + 1, cuplikan: potong(isi) });
+      dari = posisi + Math.max(1, kataRendah.length);
+    }
+  }
+
+  return hasil;
+}
+
+export function layakCari(nama) {
+  if (NAMA_TEKS.has(nama)) return true;
+  const titik = nama.lastIndexOf(".");
+  if (titik < 0) return false;
+  return EKSTENSI_TEKS.has(nama.slice(titik + 1).toLowerCase());
+}
+
+export async function cariDiFolder(
+  akar,
+  pola,
+  { batas = 50, maksBerkas = 200, kedalaman = 6 } = {},
+) {
+  const hasil = [];
+  let jumlahBerkas = 0;
+
+  async function jelajah(dir, jalurInduk, level) {
+    if (level > kedalaman || hasil.length >= batas || jumlahBerkas >= maksBerkas) return;
+
+    let entri;
+    try {
+      entri = await daftarEntri(dir);
+    } catch {
+      return;
+    }
+
+    for (const e of entri) {
+      if (hasil.length >= batas || jumlahBerkas >= maksBerkas) return;
+
+      const jalur = jalurInduk ? `${jalurInduk}/${e.nama}` : e.nama;
+
+      if (e.jenis === "directory") {
+        await jelajah(e.handle, jalur, level + 1);
+        continue;
+      }
+
+      if (!layakCari(e.nama)) continue;
+      jumlahBerkas += 1;
+
+      try {
+        const berkas = await e.handle.getFile();
+        if (berkas.size > BATAS_UKURAN) continue;
+        const teks = await berkas.text();
+        for (const m of cariDiTeks(teks, pola, { batas: batas - hasil.length })) {
+          hasil.push({ nama: e.nama, jalur, handle: e.handle, ...m });
+        }
+      } catch {
+        // berkas tidak terbaca, lewati
+      }
+    }
+  }
+
+  await jelajah(akar, "", 0);
+  return hasil;
+}
+```
+
+### 5.15 Jebakan yang sudah ditangani
 
 | Jebakan | Penanganan |
 |---|---|
@@ -871,12 +2141,24 @@ async function terapkanBahasa(nama) {
 | Memilih *Otomatis* tidak memicu event | Mengatur `select.value` lewat kode tidak memicu `change`; pemanggilan bahasa dilakukan eksplisit setelah membuka berkas |
 | Paket bahasa gagal dimuat | `try/catch` → jatuh ke teks biasa tanpa mematikan editor |
 | Unduhan gagal | `revokeObjectURL` ditunda 1 detik |
-| Perubahan hilang tanpa peringatan | Penanda "belum disimpan", `confirm()` saat membuka berkas, `beforeunload` |
+| Perubahan hilang tanpa peringatan | Penanda "belum disimpan", `confirm()` saat menutup tab kotor, `beforeunload` |
 | Tema pucat saat mode terang | Dua `HighlightStyle` terpisah, bukan satu dengan `dark: false` |
 | Tab tidak bisa keluar dari editor | `indentWithTab`; keluar dengan **Escape** lalu **Tab** |
 | Berkas 5 MB terasa berat | Diketahui dan diterima di Level 1; optimasi di Level 3 |
-| `extensions` di tingkat modul | Aman selama satu editor per halaman; harus dipindah per-`EditorView` saat tab ditambahkan di Level 2 |
+| `extensions` di tingkat modul | Dipindah ke dalam `buatEditor`; tiap `EditorView` punya daftar sendiri |
 | Dropdown terlalu lebar | `max-width` pada `select`, teks pilihan dipendekkan |
+| Riwayat undo bercampur antar tab | Satu `EditorState` per tab; `view.setState` saat pindah tab |
+| Tab kotor tidak terlihat | Kelas `kotor`, titik di nama tab, dan tanda ● di status bar |
+| Sesi hilang saat muat ulang | `simpanSesi` dengan debounce 400 ms, dan simpan segera setelah simpan berkas, ganti bahasa, atau tutup tab |
+| Handle berkas tidak bisa disimpan | `DataCloneError` ditangkap; sesi disimpan tanpa handle |
+| Berkas yang sama terbuka dua kali | `tabDenganHandle` memakai `isSameEntry` |
+| Tab memegang handle lama setelah rename | `ubahNama` mengembalikan handle baru; tab memakainya untuk simpan berikutnya |
+| Berkas biner ikut dicari | `layakCari` membatasi ekstensi teks; berkas di atas 1 MB dilewati |
+| Pencarian folder menggantung | Batas hasil, jumlah berkas, dan kedalaman jelajah |
+| `move()` tidak tersedia merata | Rename = baca, tulis berkas baru, hapus berkas lama |
+| Izin tulis dicabut browser | `izinTulis(handle, true)` meminta ulang; jika ditolak, pengguna diberi tahu |
+| Penjelajah dipakai di Firefox | `dukungFolder` memeriksa `showDirectoryPicker`; tombol dinonaktifkan dengan penjelasan |
+| Berkas baru di subfolder punya jalur salah | `berkasBaru` mengembalikan `jalur` dari folder terpilih |
 
 ---
 
@@ -1160,25 +2442,27 @@ Kode lengkapnya ada di bagian 5.
 - [x] Deteksi bahasa otomatis dan pemilihan manual
 - [x] Status bar: berkas, bahasa, posisi kursor
 - [x] Tema gelap dan terang tampil benar
-- [ ] Undo/redo dan cari-ganti — disediakan `basicSetup`, belum dicoba manual
-- [ ] Buka berkas dan unduh salinan — belum dicoba manual
-- [ ] Tanda "belum disimpan" dan peringatan perubahan — belum dicoba manual
-- [ ] Pilihan tema tersimpan setelah muat ulang — belum dicoba manual
+- [x] Undo/redo — diuji otomatis per tab. Cari-ganti bawaan `basicSetup` belum dicoba manual
+- [ ] Buka berkas dan unduh salinan — membuka diuji otomatis; unduhan asli belum dicoba manual
+- [x] Tanda "belum disimpan" dan peringatan perubahan — diuji otomatis saat menutup tab; `beforeunload` belum
+- [x] Pilihan tema tersimpan setelah muat ulang — diuji otomatis
 
 **Selesai jika:** berkas `.js`, `.py`, `.cpp`, dan `.html` terbuka dengan warna yang benar di kedua tema. Checklist lengkap di bagian 10.
 
 ### Level 2: Kelola proyek
 
-- [ ] Banyak tab, satu `EditorState` per berkas
-- [ ] Tanda berkas belum disimpan per tab
-- [ ] File explorer: buka folder, buat, ubah nama, hapus
-- [ ] Simpan langsung ke berkas asli (File System Access API; Chromium saja)
-- [ ] Pemulihan setelah tab tertutup
-- [ ] Cari di seluruh proyek
+Kode lengkapnya ada di bagian 5.10–5.14. Diuji otomatis; rincian di bagian 10.3.
 
-**Selesai jika:** satu folder proyek bisa diedit tanpa kehilangan perubahan.
+- [x] Banyak tab, satu `EditorState` per berkas
+- [x] Tanda berkas belum disimpan per tab
+- [x] File explorer: buka folder, buat, ubah nama, hapus
+- [x] Simpan langsung ke berkas asli (File System Access API; Chromium saja)
+- [x] Pemulihan sesi setelah halaman dimuat ulang
+- [x] Cari di seluruh proyek
 
-Catatan: sebelum menambah tab, `extensions` di `setup.js` harus dipindah dari tingkat modul ke per-`EditorView`. Lihat komentar di 5.4.
+**Selesai jika:** satu folder proyek bisa diedit tanpa kehilangan perubahan. Terpenuhi di uji otomatis dengan folder tiruan; uji manual di Chromium asli masih dicatat di bagian 10.4.
+
+Catatan: `extensions` sudah dipindah ke dalam `buatEditor`, jadi tiap `EditorView` punya daftar sendiri. Lihat 5.4.
 
 ### Level 3: Kenyamanan
 
@@ -1225,9 +2509,9 @@ Sebelum level ini: putuskan Node.js atau Tauri (bagian 2.3), dan evaluasi TypeSc
 
 ### Kualitas, berjalan di semua level
 
-- [ ] Commit kecil dan teratur
-- [ ] Unit test (Vitest) untuk fungsi murni
-- [ ] Uji browser (Playwright) untuk alur utama
+- [x] Commit kecil dan teratur
+- [x] Unit test (Vitest) untuk fungsi murni
+- [x] Uji browser (Playwright) untuk alur utama
 - [ ] Uji berkas besar
 - [ ] Bisa dipakai penuh lewat keyboard
 - [ ] README dan CHANGELOG diperbarui
@@ -1235,11 +2519,11 @@ Sebelum level ini: putuskan Node.js atau Tauri (bagian 2.3), dan evaluasi TypeSc
 
 ---
 
-## 10. Verifikasi Level 1
+## 10. Verifikasi Level 1 dan Level 2
 
-Diuji pada 13 Desember 2026 dengan Firefox 162 (headless), Node v22.23.4, Vite 8.4.2.
+Diuji pada 13 Desember 2026. Lingkungan: Node v22.23.4, npm 10.9.9, Vite 8.4.2, Chromium headless 160 lewat Playwright, Firefox 162 (headless) untuk pemeriksaan awal Level 1.
 
-### Sudah terverifikasi
+### 10.1 Level 1 — sudah terverifikasi
 
 | Yang diuji | Cara | Hasil |
 |---|---|---|
@@ -1255,26 +2539,53 @@ Diuji pada 13 Desember 2026 dengan Firefox 162 (headless), Node v22.23.4, Vite 8
 | Tema terang | Preferensi sistem `light` | Editor, gutter, dan status sesuai |
 | Status bar | Elemen `#status` | `untitled.txt · Teks biasa · 1:1` |
 
-### Belum terverifikasi — perlu dicoba di browser
+### 10.2 Level 1 — belum terverifikasi manual
 
 Centang ini tidak boleh dianggap lulus sebelum dicoba:
 
 - [ ] Ctrl+F membuka panel cari, Ctrl+H mengganti teks
-- [ ] Ctrl+Z dan Ctrl+Y bekerja setelah mengetik
-- [ ] Ctrl+S tidak memunculkan dialog browser dan berkas terunduh dengan nama yang sama
-- [ ] Tanda "belum disimpan" muncul saat mengetik dan hilang setelah unduh
-- [ ] Membuka berkas lain dengan perubahan tertunda memunculkan konfirmasi
-- [ ] Menutup tab dengan perubahan tertunda memunculkan peringatan
-- [ ] Tombol tema langsung berubah dan pilihan bertahan setelah muat ulang
-- [ ] Tema mengikuti preferensi sistem saat pertama dibuka
+- [ ] Ctrl+Z dan Ctrl+Y bekerja setelah mengetik di browser sungguhan (undo per tab sudah diuji otomatis)
+- [ ] Ctrl+S mengunduh berkas dengan nama yang sama di browser tanpa File System Access API
 - [ ] Escape lalu Tab memindahkan fokus keluar editor
 - [ ] Berkas 1 MB terbuka tanpa terasa macet
 - [ ] `npm run preview` menampilkan hasil yang sama dengan `npm run dev`
 
-### Catatan
+### 10.3 Level 2 — sudah terverifikasi otomatis
+
+| Yang diuji | Alat | Hasil |
+|---|---|---|
+| Build produksi | `npm run build` | Berhasil |
+| Model tab: id unik, kotor/bersih, nama unik, pemulihan data | Vitest, 11 test | Lulus |
+| Pencarian: huruf besar-kecil, banyak kecocokan per baris, regex, batas hasil, cuplikan, filter ekstensi | Vitest, 9 test | Lulus |
+| Tab ganda, undo per tab, tanda kotor, konfirmasi tutup tab | Playwright | Lulus |
+| Pemulihan isi tab setelah muat ulang | Playwright | Lulus |
+| Pemilihan bahasa manual bertahan setelah muat ulang | Playwright | Lulus |
+| Buka banyak berkas sekaligus | Playwright | Lulus |
+| Pohon folder, buka berkas dari pohon, simpan langsung ke handle | Playwright, folder tiruan | Lulus |
+| Cari di proyek dan lompat ke baris hasil | Playwright, folder tiruan | Lulus |
+| Berkas baru dan ubah nama yang ikut memperbarui tab | Playwright, folder tiruan | Lulus |
+
+Total: 20 unit test dan 15 uji browser.
+
+Uji Playwright memakai `showDirectoryPicker` dan handle tiruan dengan `queryPermission`, `requestPermission`, `getFile`, dan `createWritable`. Dialog izin asli tidak bisa diotomatiskan.
+
+### 10.4 Level 2 — belum terverifikasi manual
+
+- [ ] Dialog izin folder muncul dan folder terbuka di Chromium asli
+- [ ] Izin folder bertahan setelah halaman dimuat ulang, atau bisa diminta ulang
+- [ ] Simpan langsung benar-benar menulis ke berkas asli di disk
+- [ ] Ubah nama dan hapus berkas di disk asli
+- [ ] Ubah nama folder memberi pesan jelas bahwa belum didukung
+- [ ] Simpan sebagai untuk tab baru dan berkas dari tombol Buka
+- [ ] Firefox: tombol Buka folder nonaktif dan Ctrl+S mengunduh salinan
+- [ ] Folder dengan lebih dari 200 berkas dan berkas di atas 1 MB tidak membuat pencarian macet
+- [ ] Peringatan `beforeunload` saat halaman ditutup dengan tab kotor
+
+### 10.5 Catatan
 
 - `Makefile` dan `.gitignore` tampil sebagai teks biasa karena tidak punya mode di `@codemirror/language-data`.
-- Belum ada test otomatis. Vitest dan Playwright direncanakan di roadmap bagian 9.
+- Test otomatis dijalankan dengan `npm test` (Vitest) dan `npm run test:e2e` (Playwright). Playwright memakai port 5199 agar tidak bentrok dengan dev server.
+- Matriks uji browser baru Chromium headless. Firefox dan Safari belum masuk uji otomatis.
 - Bukti tangkapan layar disimpan di `/tmp/opencode/` selama sesi; hasilnya tidak ikut masuk repositori.
 
 ---
