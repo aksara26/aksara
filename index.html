@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id" data-theme="gelap">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aksara</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <label class="tombol">
+        Buka
+        <input type="file" id="open" hidden />
+      </label>
+      <button id="save" type="button">Unduh</button>
+      <button id="theme" type="button">Tema</button>
+      <label class="pilihan">
+        Bahasa
+        <select id="bahasa" title="Pilih bahasa secara manual"></select>
+      </label>
+      <span id="status"></span>
+    </header>
+    <main id="editor"></main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
