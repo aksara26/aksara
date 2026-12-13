@@ -241,9 +241,10 @@ async function simpanTabAktif() {
       const handle = await pilihTujuanSimpan(tab.nama);
       await tulisHandle(handle, teks);
       tab.handle = handle;
+      // Tujuan simpan bebas (Save As), jadi jalur proyek tidak lagi berlaku.
+      tab.jalur = null;
       if (handle.name && handle.name !== tab.nama) {
         tab.nama = handle.name;
-        if (tab.jalur) tab.jalur = handle.name;
         status.setBerkas(tab.nama);
         void terapkanBahasa(tab);
       }
@@ -364,8 +365,8 @@ el.berkasBaru.addEventListener("click", async () => {
   const nama = prompt("Nama berkas baru:");
   if (!nama) return;
   try {
-    const handle = await penjelajah.berkasBaru(nama);
-    await bukaHandle(handle, nama, nama);
+    const { handle, jalur } = await penjelajah.berkasBaru(nama);
+    await bukaHandle(handle, nama, jalur);
   } catch (galat) {
     alert(`Gagal membuat berkas: ${galat?.message ?? galat}`);
   }
@@ -382,12 +383,15 @@ el.ubahNama.addEventListener("click", async () => {
   if (!baru || baru === pilihan.nama) return;
 
   try {
-    await penjelajah.ubahNama(baru);
-    const tab = tabAktif();
-    if (tab && tab.jalur === pilihan.nama) {
+    const hasil = await penjelajah.ubahNama(baru);
+    // Tab yang terbuka masih memegang handle lama. Ganti dengan handle baru
+    // supaya simpan berikutnya menulis ke berkas yang benar.
+    const tab = await tabDenganHandle(pilihan.handle);
+    if (tab) {
       tab.nama = baru;
-      tab.jalur = baru;
-      status.setBerkas(baru);
+      tab.jalur = hasil.jalur;
+      tab.handle = hasil.handle;
+      if (tab.id === idAktif) status.setBerkas(baru);
       tabbar.gambar(tabs, idAktif);
       void terapkanBahasa(tab);
       void simpanSekarang();

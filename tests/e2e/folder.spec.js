@@ -122,6 +122,22 @@ test("cari di proyek menemukan teks dan melompat ke baris", async ({ page }) => 
   await expect(page.locator("#status")).toContainText("2:");
 });
 
+test("mengubah nama berkas ikut memperbarui tab terbuka", async ({ page }) => {
+  await page.locator("#pilih-folder").click();
+  await page.locator("#pohon .entri", { hasText: "readme.md" }).click();
+  await expect(page.locator(".tab.aktif .tab-nama")).toHaveText("readme.md");
+
+  page.on("dialog", async (dialog) => {
+    await dialog.accept("panduan.md");
+  });
+  await page.locator("#ubah-nama").click();
+
+  await expect(page.locator(".tab.aktif .tab-nama")).toHaveText("panduan.md");
+  await expect(page.locator("#status")).toContainText("panduan.md");
+  await expect(page.locator("#pohon .entri", { hasText: "panduan.md" })).toBeVisible();
+  await expect(page.locator("#pohon .entri", { hasText: "readme.md" })).toHaveCount(0);
+});
+
 test("membuat berkas baru dari panel proyek", async ({ page }) => {
   await page.locator("#pilih-folder").click();
 

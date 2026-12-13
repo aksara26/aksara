@@ -78,7 +78,7 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
         let anak = null;
 
         baris.addEventListener("click", async () => {
-          terpilih = { dir, ...e };
+          terpilih = { dir, jalur, ...e };
           tandai(baris);
           onPilih?.(terpilih);
 
@@ -101,7 +101,7 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
         });
       } else {
         baris.addEventListener("click", async () => {
-          terpilih = { dir, ...e };
+          terpilih = { dir, jalur, ...e };
           tandai(baris);
           onPilih?.(terpilih);
           try {
@@ -114,6 +114,19 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
     }
 
     return ul;
+  }
+
+  // Folder tujuan untuk berkas baru: folder yang dipilih, atau folder
+  // induk dari berkas yang dipilih, atau akar proyek.
+  function lokasiTulis() {
+    if (terpilih?.jenis === "directory") {
+      return { dir: terpilih.handle, awalan: `${terpilih.jalur}/` };
+    }
+    if (terpilih?.jenis === "file") {
+      const potong = terpilih.jalur.lastIndexOf("/") + 1;
+      return { dir: terpilih.dir, awalan: terpilih.jalur.slice(0, potong) };
+    }
+    return { dir: akar, awalan: "" };
   }
 
   async function gambar() {
@@ -148,11 +161,11 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
     },
 
     async berkasBaru(nama) {
-      const dir = terpilih?.jenis === "directory" ? terpilih.handle : terpilih?.dir ?? akar;
-      if (!dir) throw new Error("Belum ada folder yang dibuka");
+      if (!akar) throw new Error("Belum ada folder yang dibuka");
+      const { dir, awalan } = lokasiTulis();
       const handle = await dir.getFileHandle(nama, { create: true });
       await gambar();
-      return handle;
+      return { handle, jalur: `${awalan}${nama}` };
     },
 
     async hapus() {
@@ -175,7 +188,7 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
         throw new Error("Mengubah nama folder belum didukung");
       }
 
-      const { dir, nama, handle } = terpilih;
+      const { dir, nama, handle, jalur } = terpilih;
       const berkas = await handle.getFile();
       const teks = await berkas.text();
       const baru = await dir.getFileHandle(namaBaru, { create: true });
@@ -184,7 +197,8 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
       await aliran.close();
       await dir.removeEntry(nama);
       await gambar();
-      return baru;
+      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
+      return { handle: baru, jalur: `${awalan}${namaBaru}` };
     },
   };
 }
