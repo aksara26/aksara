@@ -91,15 +91,23 @@ npm run dist      # paket AppImage di folder rilis/
 
 ### Versi desktop
 
-Paket siap pakai untuk Linux ada di `rilis/Aksara-0.2.0-x86_64.AppImage` (sekitar 121 MB).
+Paket siap pakai untuk Linux ada di `rilis/Aksara-0.2.0-x86_64.AppImage` (sekitar 121 MB), dan di [GitHub Releases](https://github.com/aksara26/aksara/releases).
 
-1. Salin berkas itu ke komputermu.
-2. Beri izin jalan, lalu jalankan:
+Unduh lewat terminal:
 
-   ```bash
-   chmod +x Aksara-0.2.0-x86_64.AppImage
-   ./Aksara-0.2.0-x86_64.AppImage
-   ```
+```bash
+curl -L -o Aksara.AppImage https://github.com/aksara26/aksara/releases/download/v0.2.0/Aksara-0.2.0-x86_64.AppImage
+chmod +x Aksara.AppImage
+./Aksara.AppImage
+```
+
+Atau dengan `wget`:
+
+```bash
+wget -O Aksara.AppImage https://github.com/aksara26/aksara/releases/download/v0.2.0/Aksara-0.2.0-x86_64.AppImage
+```
+
+Versi terbaru selalu ada di <https://github.com/aksara26/aksara/releases/latest>.
 
 Jika muncul galat FUSE, jalankan `./Aksara-0.2.0-x86_64.AppImage --appimage-extract-and-run`, atau pasang `libfuse2`.
 
