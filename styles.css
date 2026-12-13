@@ -171,3 +171,177 @@ select {
 .cm-editor {
   height: 100%;
 }
+
+/* ---------- badan: sisi + editor ---------- */
+
+#badan {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+#sisi {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--garis);
+  font-size: 0.82rem;
+}
+
+#sisi[hidden] {
+  display: none;
+}
+
+.sisi-bagian {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--garis);
+}
+
+.sisi-judul {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: var(--teks);
+}
+
+.sisi-judul button,
+.sisi-alat button,
+.form-cari button {
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+}
+
+.sisi-aksi {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.sisi-alat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.pohon-wadah {
+  min-height: 2rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.pohon {
+  list-style: none;
+  margin: 0;
+  padding-left: 0.75rem;
+}
+
+.pohon-wadah > .pohon {
+  padding-left: 0;
+}
+
+.pohon li {
+  margin: 0;
+}
+
+.entri {
+  display: block;
+  width: 100%;
+  padding: 0.15rem 0.3rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entri:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.entri.terpilih {
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.entri.directory {
+  color: var(--teks);
+}
+
+.entri.file {
+  color: var(--editor-gutter);
+}
+
+.pesan {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--editor-gutter);
+  min-height: 1rem;
+}
+
+.form-cari {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.form-cari input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.hasil-cari {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.hasil {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.3rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.hasil:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.hasil strong {
+  display: block;
+  font-weight: 600;
+  color: var(--teks);
+}
+
+.hasil span {
+  color: var(--editor-gutter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}

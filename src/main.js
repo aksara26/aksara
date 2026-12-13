@@ -4,12 +4,15 @@ import { muatBahasa } from "./languages/detect.js";
 import { isiDaftarBahasa, muatPilihan } from "./languages/picker.js";
 import {
   bacaBerkas,
+  bacaHandle,
   dukungSimpanLangsung,
   izinTulis,
   pilihTujuanSimpan,
   tulisHandle,
   unduhBerkas,
 } from "./files/io.js";
+import { buatPenjelajah, dukungFolder } from "./files/explorer.js";
+import { cariDiFolder, cariDiTeks } from "./search/cari.js";
 import {
   adaYangKotor,
   buatTab,
@@ -30,6 +33,17 @@ const el = {
   bahasa: document.querySelector("#bahasa"),
   tabbar: document.querySelector("#tabbar"),
   editor: document.querySelector("#editor"),
+  pilihFolder: document.querySelector("#pilih-folder"),
+  segarkan: document.querySelector("#segarkan"),
+  berkasBaru: document.querySelector("#berkas-baru"),
+  ubahNama: document.querySelector("#ubah-nama"),
+  hapus: document.querySelector("#hapus"),
+  pohon: document.querySelector("#pohon"),
+  pesanFolder: document.querySelector("#pesan-folder"),
+  formCari: document.querySelector("#form-cari"),
+  kataCari: document.querySelector("#kata-cari"),
+  hasilCari: document.querySelector("#hasil-cari"),
+  ringkasCari: document.querySelector("#ringkas-cari"),
 };
 
 const status = buatStatus(el.status);
@@ -57,6 +71,22 @@ const tabbar = buatTabBar(el.tabbar, {
   onPilih: (id) => aktifkan(id),
   onTutup: (id) => tutupTab(id),
 });
+
+const penjelajah = buatPenjelajah({
+  elemen: el.pohon,
+  onPesan: (teks) => {
+    el.pesanFolder.textContent = teks;
+  },
+  onBukaBerkas: (handle, nama, jalur) => bukaHandle(handle, nama, jalur),
+});
+
+if (!dukungFolder) {
+  el.pilihFolder.disabled = true;
+  el.pilihFolder.title = "Membuka folder hanya tersedia di browser Chromium";
+  el.berkasBaru.disabled = true;
+  el.ubahNama.disabled = true;
+  el.hapus.disabled = true;
+}
 
 // ---------- pengelolaan tab ----------
 
@@ -116,8 +146,8 @@ function aktifkan(id) {
   view.focus();
 }
 
-function tambahTab({ nama, teks = "", handle = null }) {
-  const tab = buatTab({ nama, teks, handle });
+function tambahTab({ nama, teks = "", handle = null, jalur = null }) {
+  const tab = buatTab({ nama, teks, handle, jalur });
   tabs.push(tab);
   aktifkan(tab.id);
   jadwalkanSimpan();
@@ -149,6 +179,31 @@ function tutupTab(id) {
   }
 
   void simpanSekarang();
+}
+
+async function tabDenganHandle(handle) {
+  for (const t of tabs) {
+    if (!t.handle) continue;
+    if (t.handle === handle) return t;
+    if (typeof t.handle.isSameEntry === "function") {
+      try {
+        if (await t.handle.isSameEntry(handle)) return t;
+      } catch {
+        // bukan handle yang sama, lanjut
+      }
+    }
+  }
+  return null;
+}
+
+async function bukaHandle(handle, nama, jalur) {
+  const sudah = await tabDenganHandle(handle);
+  if (sudah) {
+    aktifkan(sudah.id);
+    return sudah;
+  }
+  const { teks } = await bacaHandle(handle);
+  return tambahTab({ nama, teks, handle, jalur });
 }
 
 // ---------- bahasa ----------
@@ -188,6 +243,7 @@ async function simpanTabAktif() {
       tab.handle = handle;
       if (handle.name && handle.name !== tab.nama) {
         tab.nama = handle.name;
+        if (tab.jalur) tab.jalur = handle.name;
         status.setBerkas(tab.nama);
         void terapkanBahasa(tab);
       }
@@ -225,6 +281,7 @@ function kumpulkanSesi() {
       teks: tab.doc.toString(),
       teksTersimpan: tab.docTersimpan.toString(),
       bahasaNama: tab.bahasaNama,
+      jalur: tab.jalur,
       handle: tab.handle ?? null,
     })),
   };
@@ -259,7 +316,7 @@ el.tema.addEventListener("click", () => {
   if (tab) tab.state = view.state;
 });
 
-// ---------- interaksi ----------
+// ---------- interaksi dasar ----------
 
 el.buka.addEventListener("change", async (e) => {
   const daftar = [...(e.target.files ?? [])];
@@ -287,6 +344,155 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
+
+// ---------- penjelajah folder ----------
+
+el.pilihFolder.addEventListener("click", async () => {
+  try {
+    await penjelajah.pilihFolder();
+    el.pesanFolder.textContent = "";
+  } catch (galat) {
+    if (galat?.name !== "AbortError") {
+      el.pesanFolder.textContent = `Gagal membuka folder: ${galat?.message ?? galat}`;
+    }
+  }
+});
+
+el.segarkan.addEventListener("click", () => void penjelajah.segarkan());
+
+el.berkasBaru.addEventListener("click", async () => {
+  const nama = prompt("Nama berkas baru:");
+  if (!nama) return;
+  try {
+    const handle = await penjelajah.berkasBaru(nama);
+    await bukaHandle(handle, nama, nama);
+  } catch (galat) {
+    alert(`Gagal membuat berkas: ${galat?.message ?? galat}`);
+  }
+});
+
+el.ubahNama.addEventListener("click", async () => {
+  const pilihan = penjelajah.terpilih();
+  if (!pilihan) {
+    alert("Pilih berkas di daftar proyek dulu.");
+    return;
+  }
+
+  const baru = prompt(`Nama baru untuk ${pilihan.nama}:`, pilihan.nama);
+  if (!baru || baru === pilihan.nama) return;
+
+  try {
+    await penjelajah.ubahNama(baru);
+    const tab = tabAktif();
+    if (tab && tab.jalur === pilihan.nama) {
+      tab.nama = baru;
+      tab.jalur = baru;
+      status.setBerkas(baru);
+      tabbar.gambar(tabs, idAktif);
+      void terapkanBahasa(tab);
+      void simpanSekarang();
+    }
+  } catch (galat) {
+    alert(`Gagal mengubah nama: ${galat?.message ?? galat}`);
+  }
+});
+
+el.hapus.addEventListener("click", async () => {
+  if (!penjelajah.terpilih()) {
+    alert("Pilih berkas atau folder di daftar proyek dulu.");
+    return;
+  }
+  try {
+    await penjelajah.hapus();
+  } catch (galat) {
+    alert(`Gagal menghapus: ${galat?.message ?? galat}`);
+  }
+});
+
+// ---------- cari di proyek ----------
+
+el.formCari.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await jalankanCari(el.kataCari.value);
+});
+
+async function jalankanCari(kata) {
+  const pola = kata.trim();
+  el.hasilCari.replaceChildren();
+
+  if (!pola) {
+    el.ringkasCari.textContent = "";
+    return;
+  }
+
+  el.ringkasCari.textContent = "Mencari…";
+
+  const hasil = [];
+  const jalurTerbuka = new Set(tabs.map((t) => t.jalur).filter(Boolean));
+
+  for (const tab of tabs) {
+    for (const m of cariDiTeks(tab.doc.toString(), pola, { batas: 20 })) {
+      hasil.push({
+        nama: tab.nama,
+        jalur: tab.jalur,
+        baris: m.baris,
+        kolom: m.kolom,
+        cuplikan: m.cuplikan,
+        tabId: tab.id,
+      });
+    }
+  }
+
+  const akar = penjelajah.akar();
+  if (akar) {
+    const dariDisk = await cariDiFolder(akar, pola, { batas: 80, maksBerkas: 200 });
+    for (const m of dariDisk) {
+      if (jalurTerbuka.has(m.jalur)) continue;
+      hasil.push(m);
+    }
+  }
+
+  el.ringkasCari.textContent = hasil.length
+    ? `${hasil.length} hasil${hasil.length > 100 ? " (ditampilkan 100)" : ""}`
+    : "Tidak ditemukan.";
+
+  for (const m of hasil.slice(0, 100)) {
+    const tombol = document.createElement("button");
+    tombol.type = "button";
+    tombol.className = "hasil";
+
+    const judul = document.createElement("strong");
+    judul.textContent = `${m.jalur ?? m.nama}:${m.baris}`;
+
+    const isi = document.createElement("span");
+    isi.textContent = m.cuplikan;
+
+    tombol.append(judul, isi);
+    tombol.addEventListener("click", () => void lompatKe(m));
+    el.hasilCari.append(tombol);
+  }
+}
+
+async function lompatKe(m) {
+  let tab = m.tabId ? cariTab(tabs, m.tabId) : null;
+  if (!tab && m.handle) tab = await tabDenganHandle(m.handle);
+  if (!tab && m.handle) {
+    const { teks } = await bacaHandle(m.handle);
+    tab = tambahTab({ nama: m.nama, teks, handle: m.handle, jalur: m.jalur });
+  }
+  if (!tab) return;
+
+  aktifkan(tab.id);
+
+  const doc = view.state.doc;
+  const nomorBaris = Math.min(Math.max(1, m.baris ?? 1), doc.lines);
+  const posisi = Math.min(
+    doc.line(nomorBaris).from + Math.max(0, (m.kolom ?? 1) - 1),
+    doc.length,
+  );
+  view.dispatch({ selection: { anchor: posisi }, scrollIntoView: true });
+  view.focus();
+}
 
 // ---------- mulai ----------
 

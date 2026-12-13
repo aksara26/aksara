@@ -1,0 +1,190 @@
+// Penjelajah folder memakai File System Access API (Chromium).
+// Di browser lain, bagian ini diganti pesan bahwa fitur tidak tersedia.
+
+const ABAIKAN = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".cache",
+  "venv",
+  ".venv",
+  "__pycache__",
+  ".next",
+  "target",
+  ".idea",
+  ".vscode",
+]);
+
+const KEDALAMAN_MAKS = 4;
+
+export const dukungFolder =
+  typeof window !== "undefined" && "showDirectoryPicker" in window;
+
+export async function daftarEntri(dir) {
+  const hasil = [];
+  for await (const [nama, handle] of dir.entries()) {
+    if (ABAIKAN.has(nama)) continue;
+    hasil.push({ nama, jenis: handle.kind, handle });
+  }
+  hasil.sort((a, b) => {
+    if (a.jenis !== b.jenis) return a.jenis === "directory" ? -1 : 1;
+    return a.nama.localeCompare(b.nama);
+  });
+  return hasil;
+}
+
+export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
+  let akar = null;
+  let terpilih = null; // { dir, nama, jenis, handle }
+  let barisTerpilih = null;
+
+  function tandai(baris) {
+    if (barisTerpilih) barisTerpilih.classList.remove("terpilih");
+    barisTerpilih = baris;
+    barisTerpilih?.classList.add("terpilih");
+  }
+
+  function pesan(teks) {
+    if (onPesan) onPesan(teks);
+  }
+
+  async function buatCabang(dir, jalurInduk, level) {
+    const ul = document.createElement("ul");
+    ul.className = "pohon";
+
+    let entri;
+    try {
+      entri = await daftarEntri(dir);
+    } catch (galat) {
+      pesan(`Tidak bisa membaca folder: ${galat.message}`);
+      return ul;
+    }
+
+    for (const e of entri) {
+      const li = document.createElement("li");
+      const baris = document.createElement("button");
+      baris.type = "button";
+      baris.className = `entri ${e.jenis}`;
+      baris.textContent = (e.jenis === "directory" ? "▸ " : "") + e.nama;
+      baris.title = e.nama;
+      li.append(baris);
+      ul.append(li);
+
+      const jalur = jalurInduk ? `${jalurInduk}/${e.nama}` : e.nama;
+
+      if (e.jenis === "directory") {
+        let terbuka = false;
+        let anak = null;
+
+        baris.addEventListener("click", async () => {
+          terpilih = { dir, ...e };
+          tandai(baris);
+          onPilih?.(terpilih);
+
+          if (!terbuka) {
+            baris.textContent = `▾ ${e.nama}`;
+            if (level + 1 > KEDALAMAN_MAKS) {
+              pesan("Folder terlalu dalam untuk ditampilkan.");
+              return;
+            }
+            anak = await buatCabang(e.handle, jalur, level + 1);
+            anak.classList.add("anak");
+            li.append(anak);
+            terbuka = true;
+          } else {
+            baris.textContent = `▸ ${e.nama}`;
+            anak?.remove();
+            anak = null;
+            terbuka = false;
+          }
+        });
+      } else {
+        baris.addEventListener("click", async () => {
+          terpilih = { dir, ...e };
+          tandai(baris);
+          onPilih?.(terpilih);
+          try {
+            await onBukaBerkas(e.handle, e.nama, jalur);
+          } catch (galat) {
+            pesan(`Gagal membuka ${e.nama}: ${galat.message}`);
+          }
+        });
+      }
+    }
+
+    return ul;
+  }
+
+  async function gambar() {
+    elemen.replaceChildren();
+    terpilih = null;
+    barisTerpilih = null;
+
+    if (!akar) {
+      elemen.textContent = dukungFolder
+        ? "Belum ada folder. Pilih Buka folder."
+        : "Membuka folder hanya tersedia di browser Chromium.";
+      return;
+    }
+
+    elemen.append(await buatCabang(akar, "", 0));
+  }
+
+  return {
+    dukung: dukungFolder,
+    akar: () => akar,
+    terpilih: () => terpilih,
+
+    async pilihFolder() {
+      if (!dukungFolder) return null;
+      akar = await window.showDirectoryPicker({ mode: "readwrite" });
+      await gambar();
+      return akar;
+    },
+
+    async segarkan() {
+      await gambar();
+    },
+
+    async berkasBaru(nama) {
+      const dir = terpilih?.jenis === "directory" ? terpilih.handle : terpilih?.dir ?? akar;
+      if (!dir) throw new Error("Belum ada folder yang dibuka");
+      const handle = await dir.getFileHandle(nama, { create: true });
+      await gambar();
+      return handle;
+    },
+
+    async hapus() {
+      if (!terpilih) throw new Error("Pilih berkas atau folder dulu");
+      const { dir, nama, jenis } = terpilih;
+      const yakin = confirm(
+        jenis === "directory"
+          ? `Hapus folder "${nama}" beserta isinya?`
+          : `Hapus berkas "${nama}"?`,
+      );
+      if (!yakin) return false;
+      await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      await gambar();
+      return true;
+    },
+
+    async ubahNama(namaBaru) {
+      if (!terpilih) throw new Error("Pilih berkas dulu");
+      if (terpilih.jenis !== "file") {
+        throw new Error("Mengubah nama folder belum didukung");
+      }
+
+      const { dir, nama, handle } = terpilih;
+      const berkas = await handle.getFile();
+      const teks = await berkas.text();
+      const baru = await dir.getFileHandle(namaBaru, { create: true });
+      const aliran = await baru.createWritable();
+      await aliran.write(teks);
+      await aliran.close();
+      await dir.removeEntry(nama);
+      await gambar();
+      return baru;
+    },
+  };
+}

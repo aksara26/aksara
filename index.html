@@ -21,8 +21,42 @@
       </label>
       <span id="status"></span>
     </header>
+
     <div id="tabbar" role="tablist" aria-label="Berkas terbuka"></div>
-    <main id="editor"></main>
+
+    <div id="badan">
+      <aside id="sisi">
+        <section class="sisi-bagian">
+          <div class="sisi-judul">
+            <span>Proyek</span>
+            <span class="sisi-aksi">
+              <button id="pilih-folder" type="button">Buka folder</button>
+              <button id="segarkan" type="button" title="Muat ulang daftar berkas">↻</button>
+            </span>
+          </div>
+          <div class="sisi-alat">
+            <button id="berkas-baru" type="button">+ Berkas</button>
+            <button id="ubah-nama" type="button">Ubah nama</button>
+            <button id="hapus" type="button">Hapus</button>
+          </div>
+          <div id="pohon" class="pohon-wadah"></div>
+          <p id="pesan-folder" class="pesan"></p>
+        </section>
+
+        <section class="sisi-bagian">
+          <div class="sisi-judul"><span>Cari di proyek</span></div>
+          <form id="form-cari" class="form-cari">
+            <input id="kata-cari" type="search" placeholder="kata atau regex" />
+            <button type="submit">Cari</button>
+          </form>
+          <p id="ringkas-cari" class="pesan"></p>
+          <div id="hasil-cari" class="hasil-cari"></div>
+        </section>
+      </aside>
+
+      <main id="editor"></main>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

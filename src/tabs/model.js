@@ -2,7 +2,7 @@ import { Text } from "@codemirror/state";
 
 let nomor = 0;
 
-export function buatTab({ nama, teks = "", handle = null, bahasaNama = "" }) {
+export function buatTab({ nama, teks = "", handle = null, bahasaNama = "", jalur = null }) {
   const doc = Text.of(teks.split("\n"));
   return {
     id: `tab-${++nomor}`,
@@ -10,6 +10,7 @@ export function buatTab({ nama, teks = "", handle = null, bahasaNama = "" }) {
     doc,
     docTersimpan: doc,
     handle,
+    jalur, // jalur relatif jika dibuka dari folder proyek
     bahasaNama, // "" berarti otomatis dari nama berkas
     labelBahasa: "Teks biasa",
     baris: 1,
@@ -24,6 +25,7 @@ export function tabDariData(data) {
     teks: typeof data.teks === "string" ? data.teks : "",
     handle: data.handle ?? null,
     bahasaNama: data.bahasaNama ?? "",
+    jalur: data.jalur ?? null,
   });
   if (typeof data.teksTersimpan === "string") {
     tab.docTersimpan = Text.of(data.teksTersimpan.split("\n"));
