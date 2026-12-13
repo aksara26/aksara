@@ -4,7 +4,7 @@ Dokumen ini adalah **dasar pembangunan** Aksara: keputusan teknis, sistem bahasa
 
 Untuk penjelasan aplikasi dan cara memakainya, buka [README.md](./README.md). Dokumen ini untuk saat menulis kode.
 
-> **Status:** Level 1 dan Level 2 **sudah ditulis, dijalankan, dan diuji otomatis**. Bagian 5 berisi salinan berkas asli sampai Level 2. Kode plugin (bagian 6) dan terminal (bagian 7) masih rancangan dan belum diuji.
+> **Status:** Level 1 dan Level 2 **sudah ditulis, dijalankan, dan diuji otomatis**, termasuk paket desktop Linux (Electron, AppImage). Bagian 5 berisi salinan berkas asli sampai Level 2 dan jembatan desktop. Kode plugin (bagian 6) dan terminal (bagian 7) masih rancangan dan belum diuji.
 
 Isi: [1. Ringkasan](#1-ringkasan) · [2. Keputusan arsitektur](#2-keputusan-arsitektur) · [3. Sistem bahasa](#3-sistem-bahasa) · [4. Struktur folder](#4-struktur-folder) · [5. Kode Level 1 dan Level 2](#5-kode-level-1-dan-level-2) · [6. Plugin](#6-plugin) · [7. Terminal](#7-terminal) · [8. Keamanan](#8-keamanan) · [9. Roadmap](#9-roadmap) · [10. Verifikasi Level 1 dan Level 2](#10-verifikasi-level-1-dan-level-2) · [11. Glosarium](#11-glosarium) · [12. Referensi](#12-referensi)
 
@@ -74,6 +74,14 @@ Level 1–3 hanya butuh browser dan Vite. Server Node.js baru muncul di Level 4 
 **Putuskan sebelum Level 4.** Alasannya: `node-pty` dan language server adalah proses Node.js. Jika akhirnya memilih Tauri, backend Node harus dijalankan sebagai proses terpisah atau ditulis ulang dalam Rust. Ini pekerjaan besar, jadi jangan ditunda sampai Level 5.
 
 Rekomendasi awal: tetap Node.js sampai Level 5 selesai, baru evaluasi Tauri.
+
+**Keputusan sementara (Level 2, 13 Desember 2026): Electron.** Versi desktop dibangun lebih awal dengan Electron 45 dan dibungkus sebagai AppImage Linux. Alasannya:
+
+- Aplikasi sudah berbasis web; Electron memuat hasil build Vite tanpa menulis ulang UI.
+- File System Access API tidak tersedia di Electron maupun Tauri, jadi akses berkas tetap butuh jembatan native. Di Electron jembatan itu cukup IPC + modul `fs`, tanpa Rust.
+- `node-pty` dan language server (Level 4–5) nanti berjalan langsung di proses Node.js yang sama.
+
+Konsekuensinya, ukuran paket besar (sekitar 121 MB) karena membawa Chromium. Tauri tetap dipertimbangkan bila ukuran paket menjadi masalah. Keputusan akhir Node.js vs Tauri tetap ditunda sampai Level 4.
 
 ### 2.4 Model plugin
 
@@ -246,8 +254,14 @@ editorcode/
 ├── index.html
 ├── styles.css
 ├── package.json
+├── vite.config.js
 ├── playwright.config.js
 ├── vitest.config.js
+├── desktop/
+│   ├── main.js           # proses utama Electron
+│   └── preload.cjs       # jembatan IPC ke renderer
+├── build/
+│   └── icon.png          # ikon aplikasi
 ├── src/
 │   ├── main.js
 │   ├── editor/
@@ -262,9 +276,13 @@ editorcode/
 │   ├── files/
 │   │   ├── io.js         # baca, simpan, unduh, izin handle
 │   │   ├── store.js      # sesi di IndexedDB
-│   │   └── explorer.js   # penjelajah folder (File System Access API)
+│   │   └── explorer.js   # penjelajah folder
 │   ├── search/
 │   │   └── cari.js       # cari di teks dan folder
+│   ├── platform/
+│   │   └── desktop.js    # deteksi Electron dan handle berkas native
+│   ├── ui/
+│   │   └── dialog.js     # dialog teks pengganti window.prompt
 │   └── themes/
 │       └── aksara.js     # tema gelap dan terang
 ├── tests/
@@ -274,7 +292,8 @@ editorcode/
 │   └── e2e/
 │       ├── editor.spec.js
 │       └── folder.spec.js
-└── dist/                 # hasil build, tidak disimpan di git
+├── dist/                 # hasil build web, tidak disimpan di git
+└── rilis/                # paket AppImage, tidak disimpan di git
 ```
 
 ### 4.2 Target Level 1 (sudah tercapai)
@@ -311,8 +330,11 @@ editorcode/
 │   ├── files/        # buka, unduh (Level 1), tab dan explorer (Level 2)
 │   ├── terminal/     # tampilan xterm.js (Level 5)
 │   ├── plugins/      # pemuat plugin (Level 3)
+│   ├── platform/     # jembatan desktop (Level 2)
+│   ├── ui/           # dialog (Level 2)
 │   ├── themes/       # tema (Level 1)
 │   └── lsp/          # klien LSP (Level 4)
+├── desktop/          # Electron: proses utama dan preload (Level 2)
 ├── extensions/       # plugin buatan pengguna (Level 3)
 └── server/
     ├── languages/    # registry perintah per bahasa (Level 4)
@@ -351,6 +373,7 @@ Pola Level 2, sebelum masuk ke kode:
 - **Sesi adalah data biasa.** Setiap tab disimpan sebagai `{ nama, teks, teksTersimpan, bahasaNama, jalur, handle }`. IndexedDB menampungnya, dengan debounce 400 ms saat mengetik dan simpan langsung setelah aksi penting.
 - **Simpan memakai handle.** Handle berkas (atau folder) adalah pegangan ke lokasi asli. Browser bisa mencabut izinnya kapan saja, jadi setiap simpan memeriksa `queryPermission` dan meminta ulang bila perlu.
 - **Pencarian menggabungkan dua sumber.** Tab yang terbuka dibaca dari memori; sisanya dibaca dari folder di disk. Hasil dideduplikasi lewat `jalur`.
+- **Desktop memakai jembatan IPC.** Electron tidak menyediakan File System Access API. Di sana, `src/platform/desktop.js` membaca `window.aksaraDesktop` (dipasang preload) dan memakai handle berupa data biasa `{ __aksara, jalur }` yang bisa disimpan di IndexedDB.
 
 ### 5.1 `index.html`
 
@@ -769,6 +792,57 @@ select {
   white-space: nowrap;
   display: block;
 }
+
+/* ---------- dialog ---------- */
+
+.dialog-aksara {
+  min-width: 22rem;
+  max-width: 90vw;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+}
+
+.dialog-aksara::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.dialog-aksara h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.dialog-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--editor-gutter);
+}
+
+.dialog-label input {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+}
+
+.dialog-aksi {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.dialog-aksi .utama {
+  border-color: var(--aksen);
+  color: var(--aksen);
+}
 ```
 
 ### 5.3 `src/themes/aksara.js`
@@ -1001,6 +1075,13 @@ export async function muatBahasa(namaBerkas) {
 ### 5.7 `src/files/io.js`
 
 ```js
+import {
+  bacaDesktop,
+  desktop,
+  pilihSimpanDesktop,
+  tulisDesktop,
+} from "../platform/desktop.js";
+
 export async function bacaBerkas(berkas) {
   return { nama: berkas.name, teks: await berkas.text() };
 }
@@ -1018,22 +1099,35 @@ export function unduhBerkas(teks, nama) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// File System Access API. Hanya tersedia di browser berbasis Chromium.
+// File System Access API. Tersedia di Chromium, dan di Electron digantikan
+// jembatan desktop (window.aksaraDesktop).
 export const dukungSimpanLangsung =
-  typeof window !== "undefined" && "showSaveFilePicker" in window;
+  desktop || (typeof window !== "undefined" && "showSaveFilePicker" in window);
+
+export function handleDesktop(handle) {
+  return Boolean(handle && handle.__aksara);
+}
 
 export async function bacaHandle(handle) {
+  if (handleDesktop(handle)) {
+    return bacaDesktop(handle);
+  }
   const berkas = await handle.getFile();
-  return { nama: berkas.name, teks: await berkas.text() };
+  return { nama: berkas.name, teks: await berkas.text(), ukuran: berkas.size };
 }
 
 export async function tulisHandle(handle, teks) {
+  if (handleDesktop(handle)) {
+    await tulisDesktop(handle, teks);
+    return;
+  }
   const aliran = await handle.createWritable();
   await aliran.write(teks);
   await aliran.close();
 }
 
 export async function izinTulis(handle, mintaIzin = false) {
+  if (handleDesktop(handle)) return true;
   if (!handle || typeof handle.queryPermission !== "function") return false;
   const opsi = { mode: "readwrite" };
   const status = await handle.queryPermission(opsi);
@@ -1047,7 +1141,9 @@ export async function izinTulis(handle, mintaIzin = false) {
 }
 
 export async function pilihTujuanSimpan(nama) {
-  return window.showSaveFilePicker({ suggestedName: nama });
+  if (desktop) return pilihSimpanDesktop(nama);
+  const handle = await window.showSaveFilePicker({ suggestedName: nama });
+  return handle;
 }
 ```
 
@@ -1103,6 +1199,8 @@ import {
   unduhBerkas,
 } from "./files/io.js";
 import { buatPenjelajah, dukungFolder } from "./files/explorer.js";
+import { desktop, samaDesktop } from "./platform/desktop.js";
+import { mintaTeks } from "./ui/dialog.js";
 import { cariDiFolder, cariDiTeks } from "./search/cari.js";
 import {
   adaYangKotor,
@@ -1276,6 +1374,10 @@ async function tabDenganHandle(handle) {
   for (const t of tabs) {
     if (!t.handle) continue;
     if (t.handle === handle) return t;
+    if (t.handle.__aksara || handle?.__aksara) {
+      if (samaDesktop(t.handle, handle)) return t;
+      continue;
+    }
     if (typeof t.handle.isSameEntry === "function") {
       try {
         if (await t.handle.isSameEntry(handle)) return t;
@@ -1330,6 +1432,8 @@ async function simpanTabAktif() {
       await tulisHandle(tab.handle, teks);
     } else if (dukungSimpanLangsung) {
       const handle = await pilihTujuanSimpan(tab.nama);
+      // Di desktop, dialog simpan yang dibatalkan mengembalikan null.
+      if (!handle) return true;
       await tulisHandle(handle, teks);
       tab.handle = handle;
       // Tujuan simpan bebas (Save As), jadi jalur proyek tidak lagi berlaku.
@@ -1453,7 +1557,11 @@ el.pilihFolder.addEventListener("click", async () => {
 el.segarkan.addEventListener("click", () => void penjelajah.segarkan());
 
 el.berkasBaru.addEventListener("click", async () => {
-  const nama = prompt("Nama berkas baru:");
+  const nama = await mintaTeks({
+    judul: "Berkas baru",
+    label: "Nama berkas",
+    tombol: "Buat",
+  });
   if (!nama) return;
   try {
     const { handle, jalur } = await penjelajah.berkasBaru(nama);
@@ -1470,7 +1578,12 @@ el.ubahNama.addEventListener("click", async () => {
     return;
   }
 
-  const baru = prompt(`Nama baru untuk ${pilihan.nama}:`, pilihan.nama);
+  const baru = await mintaTeks({
+    judul: "Ubah nama",
+    label: `Nama baru untuk ${pilihan.nama}`,
+    nilaiAwal: pilihan.nama,
+    tombol: "Ubah",
+  });
   if (!baru || baru === pilihan.nama) return;
 
   try {
@@ -1801,8 +1914,18 @@ export async function muatSesi() {
 Penjelajah folder memakai File System Access API. Folder seperti `node_modules`, `.git`, dan `dist` dilewati agar pohon tidak penuh. Kedalaman dibatasi 4 tingkat. Mengubah nama dilakukan dengan membaca berkas, membuat berkas baru, menulis, lalu menghapus yang lama, karena `move()` belum tersedia seragam di semua browser.
 
 ```js
-// Penjelajah folder memakai File System Access API (Chromium).
+// Penjelajah folder memakai File System Access API (Chromium) atau jembatan
+// native saat berjalan sebagai aplikasi desktop (Electron).
 // Di browser lain, bagian ini diganti pesan bahwa fitur tidak tersedia.
+
+import {
+  buatBerkasDesktop,
+  daftarDesktop,
+  desktop,
+  hapusDesktop,
+  pilihFolderDesktop,
+  ubahNamaDesktop,
+} from "../platform/desktop.js";
 
 const ABAIKAN = new Set([
   "node_modules",
@@ -1822,19 +1945,31 @@ const ABAIKAN = new Set([
 const KEDALAMAN_MAKS = 4;
 
 export const dukungFolder =
-  typeof window !== "undefined" && "showDirectoryPicker" in window;
+  desktop || (typeof window !== "undefined" && "showDirectoryPicker" in window);
 
-export async function daftarEntri(dir) {
-  const hasil = [];
-  for await (const [nama, handle] of dir.entries()) {
-    if (ABAIKAN.has(nama)) continue;
-    hasil.push({ nama, jenis: handle.kind, handle });
-  }
+function urutkan(hasil) {
   hasil.sort((a, b) => {
     if (a.jenis !== b.jenis) return a.jenis === "directory" ? -1 : 1;
     return a.nama.localeCompare(b.nama);
   });
   return hasil;
+}
+
+export async function daftarEntri(dir) {
+  if (dir?.__aksara) {
+    const isi = await daftarDesktop(dir);
+    const hasil = isi
+      .filter((e) => !ABAIKAN.has(e.name))
+      .map((e) => ({ nama: e.name, jenis: e.kind, handle: e }));
+    return urutkan(hasil);
+  }
+
+  const hasil = [];
+  for await (const [nama, handle] of dir.entries()) {
+    if (ABAIKAN.has(nama)) continue;
+    hasil.push({ nama, jenis: handle.kind, handle });
+  }
+  return urutkan(hasil);
 }
 
 export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
@@ -1954,6 +2089,12 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
 
     async pilihFolder() {
       if (!dukungFolder) return null;
+      if (desktop) {
+        akar = await pilihFolderDesktop();
+        if (!akar) return null;
+        await gambar();
+        return akar;
+      }
       akar = await window.showDirectoryPicker({ mode: "readwrite" });
       await gambar();
       return akar;
@@ -1966,7 +2107,9 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
     async berkasBaru(nama) {
       if (!akar) throw new Error("Belum ada folder yang dibuka");
       const { dir, awalan } = lokasiTulis();
-      const handle = await dir.getFileHandle(nama, { create: true });
+      const handle = dir.__aksara
+        ? await buatBerkasDesktop(dir, nama)
+        : await dir.getFileHandle(nama, { create: true });
       await gambar();
       return { handle, jalur: `${awalan}${nama}` };
     },
@@ -1980,7 +2123,11 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
           : `Hapus berkas "${nama}"?`,
       );
       if (!yakin) return false;
-      await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      if (terpilih.handle?.__aksara) {
+        await hapusDesktop(terpilih.handle);
+      } else {
+        await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      }
       await gambar();
       return true;
     },
@@ -1992,6 +2139,14 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
       }
 
       const { dir, nama, handle, jalur } = terpilih;
+      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
+
+      if (handle.__aksara) {
+        const baru = await ubahNamaDesktop(handle, namaBaru);
+        await gambar();
+        return { handle: baru, jalur: `${awalan}${namaBaru}` };
+      }
+
       const berkas = await handle.getFile();
       const teks = await berkas.text();
       const baru = await dir.getFileHandle(namaBaru, { create: true });
@@ -2000,7 +2155,6 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
       await aliran.close();
       await dir.removeEntry(nama);
       await gambar();
-      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
       return { handle: baru, jalur: `${awalan}${namaBaru}` };
     },
   };
@@ -2013,6 +2167,7 @@ Pencarian berjalan di dua tempat: teks tab yang sudah ada di memori, dan berkas 
 
 ```js
 import { daftarEntri } from "../files/explorer.js";
+import { bacaHandle } from "../files/io.js";
 
 const EKSTENSI_TEKS = new Set([
   "js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "rb", "go", "rs",
@@ -2113,9 +2268,8 @@ export async function cariDiFolder(
       jumlahBerkas += 1;
 
       try {
-        const berkas = await e.handle.getFile();
-        if (berkas.size > BATAS_UKURAN) continue;
-        const teks = await berkas.text();
+        const { teks, ukuran } = await bacaHandle(e.handle);
+        if (ukuran > BATAS_UKURAN) continue;
         for (const m of cariDiTeks(teks, pola, { batas: batas - hasil.length })) {
           hasil.push({ nama: e.nama, jalur, handle: e.handle, ...m });
         }
@@ -2130,7 +2284,497 @@ export async function cariDiFolder(
 }
 ```
 
-### 5.15 Jebakan yang sudah ditangani
+### 5.16 `desktop/main.js`
+
+Proses utama Electron. Tugasnya: menyajikan hasil build lewat protokol `app://` (bukan `file://`, agar origin stabil untuk IndexedDB), membuka jendela dengan sandbox, dan menangani operasi berkas lewat IPC. Setiap operasi memeriksa daftar izin yang hanya diisi saat pengguna memilih folder atau lokasi simpan. Daftar itu disimpan di `userData/izin.json`.
+
+Argumen `--smoke` dipakai untuk uji asap tanpa GUI: memuat halaman, menguji tulis/baca/ubah nama/hapus di folder sementara, lalu keluar.
+
+```js
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
+import fs from "node:fs";
+import fsP from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const AKAR = path.join(DIR, "..");
+const DIST = path.join(AKAR, "dist");
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "app",
+    privileges: { standard: true, secure: true, supportFetchAPI: true },
+  },
+]);
+
+// Hanya jalur yang pernah dipilih pengguna yang boleh diakses renderer.
+const izin = new Set();
+let jendela = null;
+
+function berkasIzin() {
+  return path.join(app.getPath("userData"), "izin.json");
+}
+
+function muatIzin() {
+  try {
+    const isi = JSON.parse(fs.readFileSync(berkasIzin(), "utf8"));
+    for (const jalur of isi) {
+      if (typeof jalur === "string") izin.add(path.resolve(jalur));
+    }
+  } catch {
+    // Belum ada izin tersimpan.
+  }
+}
+
+function simpanIzin() {
+  try {
+    fs.mkdirSync(path.dirname(berkasIzin()), { recursive: true });
+    fs.writeFileSync(berkasIzin(), JSON.stringify([...izin], null, 2));
+  } catch (galat) {
+    console.warn("Gagal menyimpan izin:", galat);
+  }
+}
+
+function boleh(jalur) {
+  const penuh = path.resolve(jalur);
+  for (const akar of izin) {
+    if (penuh === akar) return true;
+    if (penuh.startsWith(akar + path.sep)) return true;
+  }
+  return false;
+}
+
+function pastikan(jalur) {
+  if (!boleh(jalur)) {
+    throw new Error("Akses ke jalur ini belum diizinkan. Pilih folder lewat Buka folder.");
+  }
+  return path.resolve(jalur);
+}
+
+function namaSaja(jalur) {
+  return path.basename(jalur);
+}
+
+function tolakNama(nama) {
+  if (
+    typeof nama !== "string" ||
+    !nama.trim() ||
+    nama === "." ||
+    nama === ".." ||
+    nama.includes("/") ||
+    nama.includes("\\")
+  ) {
+    throw new Error("Nama berkas tidak sah.");
+  }
+  return nama;
+}
+
+const JENIS = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".map": "application/json",
+};
+
+async function layaniApp(permintaan) {
+  const url = new URL(permintaan.url);
+  let jalur = decodeURIComponent(url.pathname);
+  if (jalur === "/" || jalur === "") jalur = "/index.html";
+
+  const berkas = path.join(DIST, jalur);
+  if (!berkas.startsWith(DIST + path.sep) && berkas !== path.join(DIST, "index.html")) {
+    return new Response("Tidak ditemukan", { status: 404 });
+  }
+
+  try {
+    const data = await fsP.readFile(berkas);
+    const jenis = JENIS[path.extname(berkas).toLowerCase()] ?? "application/octet-stream";
+    return new Response(data, { headers: { "content-type": jenis } });
+  } catch {
+    return new Response("Tidak ditemukan", { status: 404 });
+  }
+}
+
+function daftarIpc() {
+  ipcMain.handle("desktop:versi", () => app.getVersion());
+
+  ipcMain.handle("desktop:pilih-folder", async () => {
+    const hasil = await dialog.showOpenDialog(jendela, {
+      title: "Buka folder proyek",
+      properties: ["openDirectory"],
+    });
+    if (hasil.canceled || !hasil.filePaths[0]) return null;
+    const jalur = path.resolve(hasil.filePaths[0]);
+    izin.add(jalur);
+    simpanIzin();
+    return jalur;
+  });
+
+  ipcMain.handle("desktop:pilih-simpan", async (_peristiwa, nama) => {
+    const hasil = await dialog.showSaveDialog(jendela, {
+      title: "Simpan berkas",
+      defaultPath: path.join(app.getPath("documents"), nama || "untitled.txt"),
+    });
+    if (hasil.canceled || !hasil.filePath) return null;
+    const jalur = path.resolve(hasil.filePath);
+    izin.add(jalur);
+    simpanIzin();
+    return jalur;
+  });
+
+  ipcMain.handle("desktop:daftar", async (_peristiwa, jalur) => {
+    const penuh = pastikan(jalur);
+    const entri = await fsP.readdir(penuh, { withFileTypes: true });
+    return entri.map((e) => {
+      const anak = path.join(penuh, e.name);
+      // Tautan simbolik diperlakukan sebagai berkas agar tidak menjelajah keluar izin.
+      return {
+        name: e.name,
+        kind: e.isDirectory() ? "directory" : "file",
+        jalur: anak,
+      };
+    });
+  });
+
+  ipcMain.handle("desktop:baca", async (_peristiwa, jalur) => {
+    const penuh = pastikan(jalur);
+    const info = await fsP.stat(penuh);
+    if (!info.isFile()) throw new Error("Bukan berkas.");
+    const teks = await fsP.readFile(penuh, "utf8");
+    return { nama: namaSaja(penuh), teks, ukuran: info.size };
+  });
+
+  ipcMain.handle("desktop:tulis", async (_peristiwa, jalur, teks) => {
+    const penuh = pastikan(jalur);
+    if (typeof teks !== "string") throw new Error("Isi berkas harus teks.");
+    await fsP.writeFile(penuh, teks, "utf8");
+    return true;
+  });
+
+  ipcMain.handle("desktop:buat-file", async (_peristiwa, folder, nama) => {
+    const induk = pastikan(folder);
+    const target = path.join(induk, tolakNama(nama));
+    // "a" membuat berkas bila belum ada tanpa mengosongkan berkas yang sudah ada.
+    const pegangan = await fsP.open(target, "a");
+    await pegangan.close();
+    return target;
+  });
+
+  ipcMain.handle("desktop:hapus", async (_peristiwa, jalur, rekursif) => {
+    const penuh = pastikan(jalur);
+    await fsP.rm(penuh, { recursive: Boolean(rekursif), force: false });
+    return true;
+  });
+
+  ipcMain.handle("desktop:ubah-nama", async (_peristiwa, jalur, namaBaru) => {
+    const lama = pastikan(jalur);
+    const baru = path.join(path.dirname(lama), tolakNama(namaBaru));
+    if (!boleh(baru)) {
+      throw new Error("Tujuan ubah nama berada di luar folder yang diizinkan.");
+    }
+    await fsP.rename(lama, baru);
+    izin.delete(lama);
+    izin.add(baru);
+    simpanIzin();
+    return baru;
+  });
+}
+
+function buatJendela() {
+  jendela = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 500,
+    title: "Aksara",
+    backgroundColor: "#0f172a",
+    autoHideMenuBar: process.platform !== "darwin",
+    webPreferences: {
+      preload: path.join(DIR, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  jendela.loadURL("app://aksara/");
+
+  // Mode asap (smoke test): dipakai untuk memastikan jendela benar-benar
+  // memuat aplikasi tanpa membuka GUI interaktif.
+  if (process.argv.includes("--smoke")) {
+    jendela.webContents.once("did-finish-load", async () => {
+      try {
+        // Uji jembatan berkas dengan folder sementara.
+        const folderUji = await fsP.mkdtemp(path.join(os.tmpdir(), "aksara-uji-"));
+        izin.add(folderUji);
+        const uji = path.join(folderUji, "uji.txt");
+        const ganti = path.join(folderUji, "ganti.txt");
+        try {
+          const hasilBerkas = await jendela.webContents.executeJavaScript(
+            `(async () => {
+              const api = window.aksaraDesktop;
+              await api.tulis(${JSON.stringify(uji)}, "halo dunia");
+              const baca = await api.baca(${JSON.stringify(uji)});
+              await api.ubahNama(${JSON.stringify(uji)}, "ganti.txt");
+              const isi = await api.baca(${JSON.stringify(ganti)});
+              const daftar = await api.daftar(${JSON.stringify(folderUji)});
+              await api.hapus(${JSON.stringify(ganti)}, false);
+              const sisa = await api.daftar(${JSON.stringify(folderUji)});
+              return JSON.stringify({
+                teks: baca.teks,
+                ukuran: baca.ukuran,
+                ubah: isi.teks,
+                daftar: daftar.map((e) => e.name),
+                sisa: sisa.map((e) => e.name),
+              });
+            })()`,
+          );
+          console.log("SMOKE_BERKAS " + hasilBerkas);
+          const cek = JSON.parse(hasilBerkas);
+          if (cek.teks !== "halo dunia" || cek.ubah !== "halo dunia") {
+            throw new Error("Isi berkas tidak sesuai setelah tulis/ubah nama.");
+          }
+          if (!cek.sisa || cek.sisa.length !== 0) {
+            throw new Error("Berkas uji tidak terhapus.");
+          }
+        } finally {
+          await fsP.rm(folderUji, { recursive: true, force: true });
+        }
+
+        // Tunggu tab pertama muncul; pemulihan sesi berjalan asinkron.
+        for (let i = 0; i < 40; i += 1) {
+          const jumlah = await jendela.webContents.executeJavaScript(
+            'document.querySelectorAll(".tab").length',
+          );
+          if (jumlah > 0) break;
+          await new Promise((selesai) => setTimeout(selesai, 100));
+        }
+        const ringkas = await jendela.webContents.executeJavaScript(
+          `(async () => JSON.stringify({
+            judul: document.title,
+            tab: document.querySelectorAll(".tab").length,
+            status: document.querySelector("#status")?.textContent ?? "",
+            desktop: Boolean(window.aksaraDesktop),
+            versi: await window.aksaraDesktop.versi(),
+          }))()`,
+        );
+        console.log("SMOKE_OK " + ringkas);
+        app.exit(0);
+      } catch (galat) {
+        console.error("SMOKE_GAGAL", galat);
+        app.exit(1);
+      }
+    });
+    jendela.webContents.once("did-fail-load", (_e, kode, keterangan) => {
+      console.error("SMOKE_GAGAL muat", kode, keterangan);
+      app.exit(1);
+    });
+  }
+
+  jendela.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  jendela.webContents.on("will-navigate", (peristiwa, url) => {
+    if (!url.startsWith("app://aksara/")) {
+      peristiwa.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  protocol.handle("app", layaniApp);
+  muatIzin();
+  daftarIpc();
+  buatJendela();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) buatJendela();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+```
+
+### 5.17 `desktop/preload.cjs`
+
+Preload berjalan dengan `contextIsolation`, jadi renderer tidak pernah menerima `require` atau `fs`. Hanya fungsi yang terdaftar di sini yang tersedia sebagai `window.aksaraDesktop`.
+
+```js
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("aksaraDesktop", {
+  versi: () => ipcRenderer.invoke("desktop:versi"),
+  pilihFolder: () => ipcRenderer.invoke("desktop:pilih-folder"),
+  pilihSimpan: (nama) => ipcRenderer.invoke("desktop:pilih-simpan", nama),
+  daftar: (jalur) => ipcRenderer.invoke("desktop:daftar", jalur),
+  baca: (jalur) => ipcRenderer.invoke("desktop:baca", jalur),
+  tulis: (jalur, teks) => ipcRenderer.invoke("desktop:tulis", jalur, teks),
+  buatFile: (folder, nama) => ipcRenderer.invoke("desktop:buat-file", folder, nama),
+  hapus: (jalur, rekursif) => ipcRenderer.invoke("desktop:hapus", jalur, rekursif),
+  ubahNama: (jalur, namaBaru) => ipcRenderer.invoke("desktop:ubah-nama", jalur, namaBaru),
+});
+```
+
+### 5.18 `src/platform/desktop.js`
+
+Modul ini aktif hanya jika `window.aksaraDesktop` ada. Handle desktop sengaja tidak punya method: bentuknya data biasa supaya bisa disimpan ke IndexedDB dan dipulihkan setelah aplikasi dibuka ulang. Modul `files/` dan `search/` memeriksa `handle.__aksara` untuk memilih jalur native atau File System Access API.
+
+```js
+// Jembatan desktop. Saat halaman dibuka di browser biasa, modul ini pasif dan
+// aplikasi memakai File System Access API atau unduhan seperti sebelumnya.
+// Di Electron, preload menyediakan window.aksaraDesktop yang memanggil proses
+// utama lewat IPC.
+
+const api = typeof window !== "undefined" ? window.aksaraDesktop : null;
+
+export const desktop = Boolean(api);
+
+function namaDariJalur(jalur) {
+  const bagian = jalur.split(/[\\/]/);
+  return bagian[bagian.length - 1] || jalur;
+}
+
+// Handle desktop sengaja berupa data biasa tanpa method, supaya bisa disimpan
+// ke IndexedDB dan dipulihkan setelah aplikasi dibuka ulang.
+export function folderDariJalur(jalur, nama = namaDariJalur(jalur)) {
+  return { __aksara: true, kind: "directory", name: nama, jalur };
+}
+
+export function berkasDariJalur(jalur, nama = namaDariJalur(jalur)) {
+  return { __aksara: true, kind: "file", name: nama, jalur };
+}
+
+export async function pilihFolderDesktop() {
+  const jalur = await api.pilihFolder();
+  return jalur ? folderDariJalur(jalur) : null;
+}
+
+export async function pilihSimpanDesktop(nama) {
+  const jalur = await api.pilihSimpan(nama);
+  return jalur ? berkasDariJalur(jalur) : null;
+}
+
+export async function daftarDesktop(folder) {
+  const entri = await api.daftar(folder.jalur);
+  return entri.map((e) =>
+    e.kind === "directory" ? folderDariJalur(e.jalur, e.name) : berkasDariJalur(e.jalur, e.name),
+  );
+}
+
+export function bacaDesktop(berkas) {
+  return api.baca(berkas.jalur);
+}
+
+export function tulisDesktop(berkas, teks) {
+  return api.tulis(berkas.jalur, teks);
+}
+
+export async function buatBerkasDesktop(folder, nama) {
+  const jalur = await api.buatFile(folder.jalur, nama);
+  return berkasDariJalur(jalur, nama);
+}
+
+export function hapusDesktop(berkas) {
+  return api.hapus(berkas.jalur, berkas.kind === "directory");
+}
+
+export async function ubahNamaDesktop(berkas, namaBaru) {
+  const jalur = await api.ubahNama(berkas.jalur, namaBaru);
+  return berkasDariJalur(jalur, namaBaru);
+}
+
+export function samaDesktop(a, b) {
+  return Boolean(a?.__aksara && b?.__aksara && a.jalur === b.jalur);
+}
+```
+
+### 5.19 `src/ui/dialog.js`
+
+Electron tidak mendukung `window.prompt`, jadi dialog nama berkas dan ubah nama memakai elemen `<dialog>` sendiri. Hasilnya `Promise<string|null>`, sama seperti `prompt`, sehingga pemanggilnya sederhana.
+
+```js
+// Dialog teks sederhana. window.prompt tidak didukung di Electron, jadi
+// aplikasi memakai <dialog> sendiri agar berjalan sama di browser dan desktop.
+export function mintaTeks({ judul, label, nilaiAwal = "", tombol = "Simpan" }) {
+  return new Promise((selesai) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "dialog-aksara";
+
+    const form = document.createElement("form");
+    form.method = "dialog";
+
+    const kepala = document.createElement("h2");
+    kepala.textContent = judul;
+
+    const labelEl = document.createElement("label");
+    labelEl.className = "dialog-label";
+    labelEl.textContent = label;
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = nilaiAwal;
+    input.autocomplete = "off";
+    labelEl.append(input);
+
+    const aksi = document.createElement("div");
+    aksi.className = "dialog-aksi";
+
+    const batal = document.createElement("button");
+    batal.type = "submit";
+    batal.value = "batal";
+    batal.textContent = "Batal";
+
+    const ok = document.createElement("button");
+    ok.type = "submit";
+    ok.value = "ok";
+    ok.textContent = tombol;
+    ok.className = "utama";
+
+    aksi.append(batal, ok);
+    form.append(kepala, labelEl, aksi);
+    dialog.append(form);
+    document.body.append(dialog);
+
+    form.addEventListener("submit", (e) => {
+      if (e.submitter?.value === "ok" && !input.value.trim()) {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+
+    dialog.addEventListener("close", () => {
+      const hasil = dialog.returnValue === "ok" ? input.value.trim() : null;
+      dialog.remove();
+      selesai(hasil || null);
+    });
+
+    dialog.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      dialog.close("batal");
+    });
+
+    dialog.showModal();
+    input.focus();
+    input.select();
+  });
+}
+```
+
+### 5.20 Jebakan yang sudah ditangani
 
 | Jebakan | Penanganan |
 |---|---|
@@ -2159,6 +2803,12 @@ export async function cariDiFolder(
 | Izin tulis dicabut browser | `izinTulis(handle, true)` meminta ulang; jika ditolak, pengguna diberi tahu |
 | Penjelajah dipakai di Firefox | `dukungFolder` memeriksa `showDirectoryPicker`; tombol dinonaktifkan dengan penjelasan |
 | Berkas baru di subfolder punya jalur salah | `berkasBaru` mengembalikan `jalur` dari folder terpilih |
+| Electron tidak mendukung `window.prompt` | Dialog `<dialog>` sendiri lewat `mintaTeks` |
+| File System Access API tidak ada di Electron | Jembatan IPC; handle desktop berupa data biasa `{ __aksara, jalur }` |
+| Handle desktop hilang setelah aplikasi ditutup | Izin folder disimpan di `userData/izin.json` |
+| Renderer bisa membaca jalur sembarang | Proses utama menolak jalur di luar izin; nama berkas divalidasi |
+| Aset Vite tidak ditemukan di `app://` | `base: "./"` di `vite.config.js` + protokol `app://` menyajikan `dist/` |
+| AppImage gagal jalan tanpa FUSE | Jalankan dengan `--appimage-extract-and-run`, atau pasang `libfuse2` |
 
 ---
 
@@ -2407,6 +3057,7 @@ Aturan yang tidak boleh dilanggar, berlaku di semua level.
 4. **Tanpa shell saat menjalankan perintah.** Selalu bentuk `argv` sebagai daftar, jangan menyusun string perintah.
 5. **Validasi masukan.** Tipe pesan, panjang data, nilai `cols`/`rows`.
 6. **Jangan menjalankan kode yang tidak dipercaya.** Ini bukan fitur Aksara; ini di luar lingkup.
+7. **Desktop: renderer tanpa Node.** Di Electron, `nodeIntegration` mati, `contextIsolation` dan sandbox menyala, dan preload hanya membuka fungsi berkas yang dibutuhkan. Proses utama menolak jalur di luar folder atau berkas yang pernah dipilih pengguna. Daftar izin disimpan di `userData/izin.json` agar tab yang dipulihkan tetap bisa disimpan.
 
 ### 8.2 Jika suatu saat ingin mengeksekusi kode orang lain
 
@@ -2503,7 +3154,7 @@ Sebelum level ini: putuskan Node.js atau Tauri (bagian 2.3), dan evaluasi TypeSc
 - [ ] Sistem plugin berizin (iframe terpisah + pesan terstruktur)
 - [ ] Kolaborasi real-time (`yjs` + `y-codemirror.next`)
 - [ ] Asisten AI, API key di backend
-- [ ] Aplikasi desktop (Tauri atau Electron)
+- [x] Aplikasi desktop Linux (Electron + AppImage). Windows dan macOS belum dibangun
 
 **Selesai jika:** satu bahasa bisa di-debug dengan breakpoint, atau plugin berjalan tanpa akses penuh ke halaman.
 
@@ -2581,7 +3232,19 @@ Uji Playwright memakai `showDirectoryPicker` dan handle tiruan dengan `queryPerm
 - [ ] Folder dengan lebih dari 200 berkas dan berkas di atas 1 MB tidak membuat pencarian macet
 - [ ] Peringatan `beforeunload` saat halaman ditutup dengan tab kotor
 
-### 10.5 Catatan
+### 10.5 Verifikasi paket desktop
+
+| Yang diuji | Cara | Hasil |
+|---|---|---|
+| Build AppImage | `npm run dist` | `rilis/Aksara-0.2.0-x86_64.AppImage` (121 MB) |
+| Jendela memuat | AppImage + `--smoke` headless | Judul Aksara, 1 tab, status `untitled.txt · Teks biasa · 1:1` |
+| Preload | `--smoke` | `window.aksaraDesktop` ada, versi 0.2.0 |
+| IPC berkas | Tulis, baca, ubah nama, daftar, hapus di folder sementara | Isi dan hasil sesuai |
+| Aset `app://` | Halaman dimuat dari AppImage | CSS dan JS termuat |
+
+Belum diuji: membuka jendela pada sesi grafis sungguhan, dialog folder dan simpan native, serta paket Windows dan macOS.
+
+### 10.6 Catatan
 
 - `Makefile` dan `.gitignore` tampil sebagai teks biasa karena tidak punya mode di `@codemirror/language-data`.
 - Test otomatis dijalankan dengan `npm test` (Vitest) dan `npm run test:e2e` (Playwright). Playwright memakai port 5199 agar tidak bentrok dengan dev server.

@@ -345,3 +345,54 @@ select {
   white-space: nowrap;
   display: block;
 }
+
+/* ---------- dialog ---------- */
+
+.dialog-aksara {
+  min-width: 22rem;
+  max-width: 90vw;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+}
+
+.dialog-aksara::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.dialog-aksara h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.dialog-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--editor-gutter);
+}
+
+.dialog-label input {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+}
+
+.dialog-aksi {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.dialog-aksi .utama {
+  border-color: var(--aksen);
+  color: var(--aksen);
+}

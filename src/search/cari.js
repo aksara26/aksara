@@ -1,4 +1,5 @@
 import { daftarEntri } from "../files/explorer.js";
+import { bacaHandle } from "../files/io.js";
 
 const EKSTENSI_TEKS = new Set([
   "js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "rb", "go", "rs",
@@ -99,9 +100,8 @@ export async function cariDiFolder(
       jumlahBerkas += 1;
 
       try {
-        const berkas = await e.handle.getFile();
-        if (berkas.size > BATAS_UKURAN) continue;
-        const teks = await berkas.text();
+        const { teks, ukuran } = await bacaHandle(e.handle);
+        if (ukuran > BATAS_UKURAN) continue;
         for (const m of cariDiTeks(teks, pola, { batas: batas - hasil.length })) {
           hasil.push({ nama: e.nama, jalur, handle: e.handle, ...m });
         }

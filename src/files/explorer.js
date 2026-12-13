@@ -1,5 +1,15 @@
-// Penjelajah folder memakai File System Access API (Chromium).
+// Penjelajah folder memakai File System Access API (Chromium) atau jembatan
+// native saat berjalan sebagai aplikasi desktop (Electron).
 // Di browser lain, bagian ini diganti pesan bahwa fitur tidak tersedia.
+
+import {
+  buatBerkasDesktop,
+  daftarDesktop,
+  desktop,
+  hapusDesktop,
+  pilihFolderDesktop,
+  ubahNamaDesktop,
+} from "../platform/desktop.js";
 
 const ABAIKAN = new Set([
   "node_modules",
@@ -19,19 +29,31 @@ const ABAIKAN = new Set([
 const KEDALAMAN_MAKS = 4;
 
 export const dukungFolder =
-  typeof window !== "undefined" && "showDirectoryPicker" in window;
+  desktop || (typeof window !== "undefined" && "showDirectoryPicker" in window);
 
-export async function daftarEntri(dir) {
-  const hasil = [];
-  for await (const [nama, handle] of dir.entries()) {
-    if (ABAIKAN.has(nama)) continue;
-    hasil.push({ nama, jenis: handle.kind, handle });
-  }
+function urutkan(hasil) {
   hasil.sort((a, b) => {
     if (a.jenis !== b.jenis) return a.jenis === "directory" ? -1 : 1;
     return a.nama.localeCompare(b.nama);
   });
   return hasil;
+}
+
+export async function daftarEntri(dir) {
+  if (dir?.__aksara) {
+    const isi = await daftarDesktop(dir);
+    const hasil = isi
+      .filter((e) => !ABAIKAN.has(e.name))
+      .map((e) => ({ nama: e.name, jenis: e.kind, handle: e }));
+    return urutkan(hasil);
+  }
+
+  const hasil = [];
+  for await (const [nama, handle] of dir.entries()) {
+    if (ABAIKAN.has(nama)) continue;
+    hasil.push({ nama, jenis: handle.kind, handle });
+  }
+  return urutkan(hasil);
 }
 
 export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
@@ -151,6 +173,12 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
 
     async pilihFolder() {
       if (!dukungFolder) return null;
+      if (desktop) {
+        akar = await pilihFolderDesktop();
+        if (!akar) return null;
+        await gambar();
+        return akar;
+      }
       akar = await window.showDirectoryPicker({ mode: "readwrite" });
       await gambar();
       return akar;
@@ -163,7 +191,9 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
     async berkasBaru(nama) {
       if (!akar) throw new Error("Belum ada folder yang dibuka");
       const { dir, awalan } = lokasiTulis();
-      const handle = await dir.getFileHandle(nama, { create: true });
+      const handle = dir.__aksara
+        ? await buatBerkasDesktop(dir, nama)
+        : await dir.getFileHandle(nama, { create: true });
       await gambar();
       return { handle, jalur: `${awalan}${nama}` };
     },
@@ -177,7 +207,11 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
           : `Hapus berkas "${nama}"?`,
       );
       if (!yakin) return false;
-      await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      if (terpilih.handle?.__aksara) {
+        await hapusDesktop(terpilih.handle);
+      } else {
+        await dir.removeEntry(nama, { recursive: jenis === "directory" });
+      }
       await gambar();
       return true;
     },
@@ -189,6 +223,14 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
       }
 
       const { dir, nama, handle, jalur } = terpilih;
+      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
+
+      if (handle.__aksara) {
+        const baru = await ubahNamaDesktop(handle, namaBaru);
+        await gambar();
+        return { handle: baru, jalur: `${awalan}${namaBaru}` };
+      }
+
       const berkas = await handle.getFile();
       const teks = await berkas.text();
       const baru = await dir.getFileHandle(namaBaru, { create: true });
@@ -197,7 +239,6 @@ export function buatPenjelajah({ elemen, onBukaBerkas, onPilih, onPesan }) {
       await aliran.close();
       await dir.removeEntry(nama);
       await gambar();
-      const awalan = jalur.slice(0, jalur.lastIndexOf("/") + 1);
       return { handle: baru, jalur: `${awalan}${namaBaru}` };
     },
   };

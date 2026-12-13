@@ -4,7 +4,7 @@ Editor kode berbasis web dengan penyorotan sintaks untuk banyak bahasa. Dibuat d
 
 Tujuan jangka panjangnya adalah editor ringan yang nyaman untuk belajar dan mengerjakan proyek kecil: banyak bahasa, terminal, dan fitur bantuan kode. Peta jalannya ada di [KERANGKA_AKSARA.md](./KERANGKA_AKSARA.md).
 
-> **Status:** Level 1 dan Level 2 sudah berjalan. Editor punya tab, penjelajah folder, simpan langsung ke berkas asli (Chromium), pencarian proyek, dan pemulihan sesi. Unit test dan uji browser sudah otomatis. Level 3 ke atas belum dibuat.
+> **Status:** Level 1 dan Level 2 sudah berjalan, baik di browser maupun sebagai aplikasi desktop Linux. Editor punya tab, penjelajah folder, simpan langsung ke berkas asli, pencarian proyek, dan pemulihan sesi. Level 3 ke atas belum dibuat.
 
 ## 1. Fitur
 
@@ -30,6 +30,7 @@ Tiga label status dipakai di seluruh dokumen ini:
 | Tema gelap dan terang | Siap |
 | Status bar: nama file, bahasa, posisi kursor | Siap |
 | Unit test (Vitest) dan uji browser (Playwright) | Siap |
+| Aplikasi desktop Linux (Electron, AppImage) | Siap |
 | Pelengkapan otomatis dan penanda error (LSP) | Rencana |
 | Terminal | Contoh kode |
 | Plugin buatan sendiri | Contoh kode |
@@ -84,7 +85,25 @@ npm run build     # hasil produksi di folder dist/
 npm run preview   # mencoba hasil build
 npm test          # unit test (Vitest)
 npm run test:e2e  # uji browser (Playwright)
+npm run desktop   # build lalu jalankan versi desktop
+npm run dist      # paket AppImage di folder rilis/
 ```
+
+### Versi desktop
+
+Paket siap pakai untuk Linux ada di `rilis/Aksara-0.2.0-x86_64.AppImage` (sekitar 121 MB).
+
+1. Salin berkas itu ke komputermu.
+2. Beri izin jalan, lalu jalankan:
+
+   ```bash
+   chmod +x Aksara-0.2.0-x86_64.AppImage
+   ./Aksara-0.2.0-x86_64.AppImage
+   ```
+
+Jika muncul galat FUSE, jalankan `./Aksara-0.2.0-x86_64.AppImage --appimage-extract-and-run`, atau pasang `libfuse2`.
+
+Di versi desktop, membuka folder dan menyimpan berkas memakai dialog bawaan sistem, bukan prompt izin browser. Isi tab tetap dipulihkan setelah aplikasi ditutup. Paket Windows dan macOS belum dibangun; membangunnya butuh mesin atau CI dengan sistem operasi tersebut.
 
 Jika ingin membangun proyek ini dari nol di folder kosong:
 
@@ -129,6 +148,8 @@ Cara **Simpan** bergantung pada asal berkas dan browser:
 
 Penjelajah folder dan simpan langsung memakai File System Access API, yang saat ini hanya ada di browser berbasis Chromium (Chrome, Edge, Opera). Di Firefox dan Safari, tombol **Buka folder** dinonaktifkan dan tombol **Simpan** mengunduh salinan.
 
+Di aplikasi desktop, tabel di atas tetap berlaku, tetapi dialog izin browser diganti dialog bawaan sistem. Setelah aplikasi dibuka ulang, folder yang pernah dipilih masih bisa ditulis tanpa bertanya lagi.
+
 Isi tab, nama, bahasa pilihan, dan isi berkas disimpan di IndexedDB. Saat halaman dimuat ulang, tab-tab itu kembali. Izin menulis ke berkas tidak selalu bisa dipulihkan otomatis oleh browser; jika diminta, setujui izinnya sekali lagi. Untuk folder proyek, pilih ulang folder yang sama lewat **Buka folder** setelah memuat ulang.
 
 ## 5. Struktur folder
@@ -142,8 +163,11 @@ editorcode/
 ├── index.html
 ├── styles.css
 ├── package.json
+├── vite.config.js
 ├── playwright.config.js
 ├── vitest.config.js
+├── desktop/               # proses utama Electron dan preload
+├── build/                 # ikon aplikasi
 ├── src/
 │   ├── main.js
 │   ├── editor/             # setup CodeMirror, status bar
@@ -151,10 +175,13 @@ editorcode/
 │   ├── tabs/               # model tab dan tab bar
 │   ├── files/              # buka, simpan, sesi, penjelajah folder
 │   ├── search/             # pencarian teks dan folder
+│   ├── platform/           # deteksi desktop dan jembatan berkas
+│   ├── ui/                 # dialog teks
 │   └── themes/             # tema gelap dan terang
-└── tests/
-    ├── unit/               # Vitest
-    └── e2e/                # Playwright
+├── tests/
+│   ├── unit/               # Vitest
+│   └── e2e/                # Playwright
+└── rilis/                  # paket AppImage
 ```
 
 Folder `server/` belum dibuat. Isinya baru diperlukan mulai Level 4 (LSP) dan Level 5 (terminal, runner).
@@ -185,7 +212,8 @@ Aksara dirancang untuk dipakai di komputer sendiri. Beberapa hal yang harus diin
 | Ctrl+S membuka dialog **Simpan sebagai** | Tab belum terhubung ke berkas di disk; ini normal untuk tab baru atau berkas yang dibuka lewat tombol **Buka** |
 | Perubahan tidak masuk ke berkas asli | Browser bukan Chromium (memakai unduhan), atau izin tulis ditolak |
 | Tombol **Buka folder** tidak aktif | Browser bukan Chromium. Pakai Chrome atau Edge |
-| Daftar proyek kosong setelah muat ulang | Izin folder tidak dipulihkan otomatis; klik **Buka folder** dan pilih folder yang sama |
+| Daftar proyek kosong setelah muat ulang | Di browser, izin folder tidak dipulihkan otomatis; klik **Buka folder** dan pilih folder yang sama |
+| AppImage tidak mau jalan | Pasang `libfuse2`, atau jalankan dengan `--appimage-extract-and-run` |
 | `node-pty` gagal dipasang (Level 5) | Linux: butuh `python3`, `make`, `g++`. Windows: butuh Visual Studio Build Tools |
 | Terminal menolak koneksi | Asal halaman tidak cocok. Jalankan Vite di `localhost` atau `127.0.0.1`, bukan alamat IP lain |
 
@@ -202,7 +230,9 @@ Pengerjaan dibagi enam level. Satu level dianggap selesai hanya jika seluruh daf
 | 5 | Menjalankan kode: terminal dan runner | Belum mulai |
 | 6 | Lanjutan: debugger, plugin berizin, kolaborasi, AI | Belum mulai |
 
-Level 2 lulus uji otomatis: 20 unit test (Vitest) dan 15 uji browser (Playwright di Chromium headless). Uji browser memakai folder dan handle tiruan, jadi dialog izin asli, ubah nama, dan hapus di disk tetap perlu dicoba manual sekali. Catatan lengkapnya ada di KERANGKA bagian 10.
+Level 2 lulus uji otomatis: 20 unit test (Vitest) dan 15 uji browser (Playwright di Chromium headless). Uji browser memakai folder dan handle tiruan, jadi dialog izin asli, ubah nama, dan hapus di disk tetap perlu dicoba manual sekali.
+
+Versi desktop Linux sudah dibangun dan diuji asap tanpa GUI: halaman memuat, preload aktif, dan operasi tulis/baca/ubah nama/hapus berjalan. Tampilan di sesi grafis sungguhan dan paket Windows/macOS belum diuji. Catatan lengkapnya ada di KERANGKA bagian 10.
 
 Target berikutnya adalah **Level 3**: command palette, halaman pengaturan, plugin, dan format kode.
 

@@ -12,6 +12,8 @@ import {
   unduhBerkas,
 } from "./files/io.js";
 import { buatPenjelajah, dukungFolder } from "./files/explorer.js";
+import { desktop, samaDesktop } from "./platform/desktop.js";
+import { mintaTeks } from "./ui/dialog.js";
 import { cariDiFolder, cariDiTeks } from "./search/cari.js";
 import {
   adaYangKotor,
@@ -185,6 +187,10 @@ async function tabDenganHandle(handle) {
   for (const t of tabs) {
     if (!t.handle) continue;
     if (t.handle === handle) return t;
+    if (t.handle.__aksara || handle?.__aksara) {
+      if (samaDesktop(t.handle, handle)) return t;
+      continue;
+    }
     if (typeof t.handle.isSameEntry === "function") {
       try {
         if (await t.handle.isSameEntry(handle)) return t;
@@ -239,6 +245,8 @@ async function simpanTabAktif() {
       await tulisHandle(tab.handle, teks);
     } else if (dukungSimpanLangsung) {
       const handle = await pilihTujuanSimpan(tab.nama);
+      // Di desktop, dialog simpan yang dibatalkan mengembalikan null.
+      if (!handle) return true;
       await tulisHandle(handle, teks);
       tab.handle = handle;
       // Tujuan simpan bebas (Save As), jadi jalur proyek tidak lagi berlaku.
@@ -362,7 +370,11 @@ el.pilihFolder.addEventListener("click", async () => {
 el.segarkan.addEventListener("click", () => void penjelajah.segarkan());
 
 el.berkasBaru.addEventListener("click", async () => {
-  const nama = prompt("Nama berkas baru:");
+  const nama = await mintaTeks({
+    judul: "Berkas baru",
+    label: "Nama berkas",
+    tombol: "Buat",
+  });
   if (!nama) return;
   try {
     const { handle, jalur } = await penjelajah.berkasBaru(nama);
@@ -379,7 +391,12 @@ el.ubahNama.addEventListener("click", async () => {
     return;
   }
 
-  const baru = prompt(`Nama baru untuk ${pilihan.nama}:`, pilihan.nama);
+  const baru = await mintaTeks({
+    judul: "Ubah nama",
+    label: `Nama baru untuk ${pilihan.nama}`,
+    nilaiAwal: pilihan.nama,
+    tombol: "Ubah",
+  });
   if (!baru || baru === pilihan.nama) return;
 
   try {

@@ -127,10 +127,9 @@ test("mengubah nama berkas ikut memperbarui tab terbuka", async ({ page }) => {
   await page.locator("#pohon .entri", { hasText: "readme.md" }).click();
   await expect(page.locator(".tab.aktif .tab-nama")).toHaveText("readme.md");
 
-  page.on("dialog", async (dialog) => {
-    await dialog.accept("panduan.md");
-  });
   await page.locator("#ubah-nama").click();
+  await page.locator(".dialog-aksara input").fill("panduan.md");
+  await page.locator(".dialog-aksara button.utama").click();
 
   await expect(page.locator(".tab.aktif .tab-nama")).toHaveText("panduan.md");
   await expect(page.locator("#status")).toContainText("panduan.md");
@@ -141,11 +140,9 @@ test("mengubah nama berkas ikut memperbarui tab terbuka", async ({ page }) => {
 test("membuat berkas baru dari panel proyek", async ({ page }) => {
   await page.locator("#pilih-folder").click();
 
-  page.on("dialog", async (dialog) => {
-    await dialog.accept("catatan.txt");
-  });
-
   await page.locator("#berkas-baru").click();
+  await page.locator(".dialog-aksara input").fill("catatan.txt");
+  await page.locator(".dialog-aksara button.utama").click();
 
   await expect(page.locator(".tab.aktif .tab-nama")).toHaveText("catatan.txt");
   await expect(page.locator("#pohon .entri", { hasText: "catatan.txt" })).toBeVisible();
