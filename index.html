@@ -10,9 +10,10 @@
     <header id="bar">
       <label class="tombol">
         Buka
-        <input type="file" id="open" hidden />
+        <input type="file" id="open" hidden multiple />
       </label>
-      <button id="save" type="button">Unduh</button>
+      <button id="baru" type="button" title="Tab baru">Baru</button>
+      <button id="save" type="button" title="Simpan (Ctrl+S)">Simpan</button>
       <button id="theme" type="button">Tema</button>
       <label class="pilihan">
         Bahasa
@@ -20,6 +21,7 @@
       </label>
       <span id="status"></span>
     </header>
+    <div id="tabbar" role="tablist" aria-label="Berkas terbuka"></div>
     <main id="editor"></main>
     <script type="module" src="/src/main.js"></script>
   </body>

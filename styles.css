@@ -3,6 +3,7 @@
   --bg: #0f172a;
   --teks: #e2e8f0;
   --bg-panel: #111c33;
+  --bg-tab: #0b1424;
   --garis: #1e293b;
   --aksen: #38bdf8;
   --editor-bg: #0f172a;
@@ -20,6 +21,7 @@
   --bg: #f8fafc;
   --teks: #1e293b;
   --bg-panel: #f1f5f9;
+  --bg-tab: #e8eef6;
   --garis: #e2e8f0;
   --aksen: #0284c7;
   --editor-bg: #ffffff;
@@ -95,6 +97,69 @@ select {
   color: var(--editor-gutter);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#tabbar {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem 0;
+  overflow-x: auto;
+  background: var(--bg-tab);
+  border-bottom: 1px solid var(--garis);
+  scrollbar-width: thin;
+}
+
+#tabbar:empty {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 14rem;
+  padding: 0.3rem 0.5rem 0.35rem 0.7rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 0.4rem 0.4rem 0 0;
+  background: transparent;
+  color: var(--editor-gutter);
+  white-space: nowrap;
+  flex: none;
+}
+
+.tab:hover {
+  border-color: var(--garis);
+  color: var(--teks);
+}
+
+.tab.aktif {
+  background: var(--editor-bg);
+  border-color: var(--garis);
+  color: var(--teks);
+}
+
+.tab-nama {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab.kotor .tab-nama::before {
+  content: "● ";
+  color: var(--aksen);
+}
+
+.tab-tutup {
+  padding: 0 0.2rem;
+  border-radius: 0.2rem;
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.tab-tutup:hover {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.25);
 }
 
 #editor {

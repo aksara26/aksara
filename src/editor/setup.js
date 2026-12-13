@@ -4,18 +4,17 @@ import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 import { temaAksara } from "../themes/aksara.js";
 
-const compartmentBahasa = new Compartment();
-const compartmentTema = new Compartment();
+// Satu EditorView dipakai untuk semua tab. Setiap tab menyimpan EditorState
+// sendiri, sehingga riwayat undo terpisah. Compartment dipakai agar bahasa dan
+// tema bisa diganti tanpa membuat ulang state.
+export function buatEditor({ parent, tema, onSave, onUpdate }) {
+  const compartBahasa = new Compartment();
+  const compartTema = new Compartment();
 
-// Diasumsikan satu editor per halaman. Jika nanti ada tab, array ini harus
-// disimpan per EditorView, bukan di tingkat modul.
-let extensions = [];
-
-export function createEditor({ parent, tema, onSave, onUpdate }) {
-  extensions = [
+  const extensions = [
     basicSetup,
-    compartmentTema.of(temaAksara[tema]),
-    compartmentBahasa.of([]),
+    compartTema.of(temaAksara[tema]),
+    compartBahasa.of([]),
     keymap.of([
       indentWithTab,
       {
@@ -27,22 +26,21 @@ export function createEditor({ parent, tema, onSave, onUpdate }) {
     EditorView.updateListener.of((update) => onUpdate && onUpdate(update)),
   ];
 
-  return new EditorView({
+  const view = new EditorView({
     state: EditorState.create({ doc: "", extensions }),
     parent,
   });
-}
 
-// Mengganti dokumen sekaligus mengosongkan riwayat undo. Ini disengaja:
-// membuka berkas baru bukan kelanjutan dari berkas sebelumnya.
-export function gantiDokumen(view, teks) {
-  view.setState(EditorState.create({ doc: teks, extensions }));
-}
-
-export function pasangBahasa(view, support) {
-  view.dispatch({ effects: compartmentBahasa.reconfigure(support) });
-}
-
-export function pasangTema(view, namaTema) {
-  view.dispatch({ effects: compartmentTema.reconfigure(temaAksara[namaTema]) });
+  return {
+    view,
+    stateBaru(doc) {
+      return EditorState.create({ doc, extensions });
+    },
+    pasangBahasa(support) {
+      view.dispatch({ effects: compartBahasa.reconfigure(support) });
+    },
+    pasangTema(namaTema) {
+      view.dispatch({ effects: compartTema.reconfigure(temaAksara[namaTema]) });
+    },
+  };
 }
