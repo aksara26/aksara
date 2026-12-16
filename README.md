@@ -116,9 +116,10 @@ wget https://github.com/aksara26/aksara/releases/download/v0.3.0/Aksara-0.3.0-x8
 
 Versi terbaru selalu ada di <https://github.com/aksara26/aksara/releases/latest>.
 
-Setiap rilis juga menyertakan `SHA256SUMS.txt`. Untuk memeriksa paket yang sudah diunduh:
+Setiap rilis juga menyertakan `SHA256SUMS.txt`. Unduh berkas itu ke folder yang sama, lalu periksa paket:
 
 ```bash
+curl -L -O https://github.com/aksara26/aksara/releases/download/v0.3.0/SHA256SUMS.txt
 sha256sum -c SHA256SUMS.txt
 ```
 
