@@ -16,6 +16,12 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+// Uji asap memakai profil sementara agar tidak mengubah sesi dan pengaturan
+// pengguna sungguhan di mesin yang sama.
+if (process.argv.includes("--smoke")) {
+  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "aksara-smoke-")));
+}
+
 // Hanya jalur yang pernah dipilih pengguna yang boleh diakses renderer.
 const izin = new Set();
 let jendela = null;
@@ -196,6 +202,144 @@ function daftarIpc() {
   });
 }
 
+async function ujiLevel3(jendela) {
+  const sumberPlugin = `export default {
+  nama: "Uji Level 3",
+  activate(api) {
+    api.addCommand("Sisipkan Penanda", () => api.insert("PENANDA"));
+  },
+};`;
+
+  const hasil = await jendela.webContents.executeJavaScript(
+    `(async () => {
+      const tunggu = (ms) => new Promise((selesai) => setTimeout(selesai, ms));
+
+      async function sampai(cek, batas, label) {
+        const mulai = Date.now();
+        while (Date.now() - mulai < batas) {
+          try {
+            if (cek()) return;
+          } catch {
+            // elemen belum ada
+          }
+          await tunggu(50);
+        }
+        throw new Error("Waktu habis menunggu " + label);
+      }
+
+      function berkasBaru(nama, isi) {
+        const berkas = new File([isi], nama, { type: "text/plain" });
+        const dt = new DataTransfer();
+        dt.items.add(berkas);
+        const input = document.querySelector("#open");
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      // Command palette dan perintah bawaan.
+      document.querySelector("#palet").click();
+      const palet = document.querySelector(".palet");
+      await sampai(() => palet?.open, 3000, "palette");
+      const cari = palet.querySelector(".palet-input");
+      cari.value = "tab baru";
+      cari.dispatchEvent(new Event("input", { bubbles: true }));
+      const item = palet.querySelector(".palet-item");
+      if (!item?.textContent.includes("Tab baru")) throw new Error("Perintah Tab baru tidak ada");
+      const sebelum = document.querySelectorAll(".tab").length;
+      item.click();
+      await sampai(() => document.querySelectorAll(".tab").length === sebelum + 1, 3000, "tab baru");
+
+      // Format dengan Prettier (memuat chunk dinamis lewat app://).
+      berkasBaru("uji.js", "const x={a:1,b:2};");
+      await sampai(
+        () => document.querySelector(".tab.aktif .tab-nama")?.textContent === "uji.js",
+        3000,
+        "tab uji.js",
+      );
+      document.querySelector("#format").click();
+      await sampai(
+        () => document.querySelector(".cm-content")?.textContent.includes("const x = { a: 1, b: 2 };"),
+        15000,
+        "format Prettier",
+      );
+
+      // Plugin dari blob URL dan perintahnya lewat palette.
+      document.querySelector("#plugin").click();
+      const dialogPlugin = document.querySelector(".plugin-aksara");
+      await sampai(() => dialogPlugin?.open, 3000, "dialog plugin");
+      const isiPlugin = ${JSON.stringify(sumberPlugin)};
+      const berkasPlugin = new File([isiPlugin], "uji-plugin.js", { type: "text/javascript" });
+      const dtPlugin = new DataTransfer();
+      dtPlugin.items.add(berkasPlugin);
+      const inputPlugin = document.querySelector("#plugin-berkas");
+      inputPlugin.files = dtPlugin.files;
+      dialogPlugin.querySelector("button.utama").click();
+      await sampai(() => !document.querySelector(".plugin-aksara"), 5000, "plugin terpasang");
+
+      document.querySelector("#palet").click();
+      await sampai(() => palet.open, 3000, "palette plugin");
+      cari.value = "penanda";
+      cari.dispatchEvent(new Event("input", { bubbles: true }));
+      const itemPlugin = palet.querySelector(".palet-item");
+      if (!itemPlugin?.textContent.includes("Sisipkan Penanda")) {
+        throw new Error("Perintah plugin tidak muncul di palette");
+      }
+      itemPlugin.click();
+      await sampai(
+        () => document.querySelector(".cm-content")?.textContent.includes("PENANDA"),
+        3000,
+        "perintah plugin",
+      );
+
+      // Pratinjau Markdown (memuat marked) di iframe ber-sandbox.
+      berkasBaru("README.md", "# Judul Uji\\n\\nHalo **dunia**.");
+      await sampai(
+        () => document.querySelector(".tab.aktif .tab-nama")?.textContent === "README.md",
+        3000,
+        "tab README.md",
+      );
+      document.querySelector("#pratinjau").click();
+      await sampai(() => {
+        const iframe = document.querySelector(".bingkai-pratinjau");
+        return document.querySelector(".pratinjau-aksara")?.open && iframe?.srcdoc.includes("<h1>");
+      }, 8000, "pratinjau Markdown");
+      const bingkai = document.querySelector(".bingkai-pratinjau");
+      if (bingkai.getAttribute("sandbox") !== "") {
+        throw new Error("Iframe pratinjau tidak ter-sandbox");
+      }
+      document.querySelector(".pratinjau-kepala button").click();
+
+      // Pengaturan tampilan.
+      document.querySelector("#pengaturan").click();
+      const dialogSet = document.querySelector(".pengaturan-aksara");
+      await sampai(() => dialogSet?.open, 3000, "dialog pengaturan");
+      dialogSet.querySelector('input[name="ukuranFont"]').value = "18";
+      dialogSet.querySelector('input[name="ukuranTab"]').value = "4";
+      dialogSet.querySelector('input[name="bungkusBaris"]').checked = true;
+      dialogSet.querySelector("button.utama").click();
+      await sampai(
+        () => getComputedStyle(document.querySelector(".cm-content")).fontSize === "18px",
+        3000,
+        "ukuran font baru",
+      );
+
+      const simpan = JSON.parse(localStorage.getItem("aksara-pengaturan") || "{}");
+      if (simpan.ukuranFont !== 18 || simpan.ukuranTab !== 4 || simpan.bungkusBaris !== true) {
+        throw new Error("Pengaturan tidak tersimpan: " + JSON.stringify(simpan));
+      }
+
+      return JSON.stringify({
+        tab: document.querySelectorAll(".tab").length,
+        font: getComputedStyle(document.querySelector(".cm-content")).fontSize,
+        pratinjau: bingkai.srcdoc.includes("<strong>dunia</strong>"),
+        pengaturan: simpan,
+      });
+    })()`,
+  );
+
+  console.log("SMOKE_LEVEL3 " + hasil);
+}
+
 function buatJendela() {
   jendela = new BrowserWindow({
     width: 1280,
@@ -265,6 +409,9 @@ function buatJendela() {
           if (jumlah > 0) break;
           await new Promise((selesai) => setTimeout(selesai, 100));
         }
+
+        await ujiLevel3(jendela);
+
         const ringkas = await jendela.webContents.executeJavaScript(
           `(async () => JSON.stringify({
             judul: document.title,

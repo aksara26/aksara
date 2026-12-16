@@ -1,7 +1,7 @@
 {
   "name": "aksara",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -27,7 +27,9 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "codemirror": "^6.0.2"
+    "codemirror": "^6.0.2",
+    "marked": "^18.4.1",
+    "prettier": "^3.10.2"
   },
   "productName": "Aksara",
   "description": "Editor kode desktop dengan penyorotan sintaks banyak bahasa",

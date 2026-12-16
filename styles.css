@@ -49,6 +49,7 @@ body {
 
 #bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
@@ -166,6 +167,7 @@ select {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  font-size: var(--ukuran-font);
 }
 
 .cm-editor {
@@ -395,4 +397,256 @@ select {
 .dialog-aksi .utama {
   border-color: var(--aksen);
   color: var(--aksen);
+}
+
+/* ---------- command palette ---------- */
+
+.palet {
+  width: min(38rem, 92vw);
+  max-height: min(70vh, 34rem);
+  padding: 0;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+  overflow: hidden;
+}
+
+.palet::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.palet-kotak {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.palet-input {
+  font: inherit;
+  font-size: 1rem;
+  padding: 0.8rem 1rem;
+  border: none;
+  border-bottom: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+  outline: none;
+}
+
+.palet-daftar {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.palet-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: none;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.palet-item:hover,
+.palet-item.terpilih {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.palet-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palet-pintasan {
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.palet-kosong {
+  padding: 0.8rem;
+  color: var(--editor-gutter);
+  font-size: 0.85rem;
+}
+
+.palet-petunjuk {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  border-top: 1px solid var(--garis);
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+}
+
+/* ---------- pengaturan ---------- */
+
+.pengaturan-aksara {
+  width: min(24rem, 92vw);
+}
+
+.baris-pengaturan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.55rem 0;
+  font-size: 0.85rem;
+}
+
+.baris-pengaturan input[type="number"] {
+  width: 5.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+}
+
+.baris-centang {
+  justify-content: flex-start;
+}
+
+.baris-centang input {
+  accent-color: var(--aksen);
+}
+
+.catatan-pengaturan {
+  margin: 0.75rem 0 0;
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+/* ---------- plugin ---------- */
+
+.plugin-aksara {
+  width: min(30rem, 92vw);
+}
+
+.plugin-peringatan {
+  border: 1px solid #b45309;
+  background: rgba(180, 83, 9, 0.12);
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.4rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.plugin-peringatan strong {
+  color: #f59e0b;
+}
+
+.plugin-aksara input[type="file"] {
+  width: 100%;
+  margin: 0.7rem 0 0.2rem;
+  font-size: 0.8rem;
+  color: var(--teks);
+}
+
+.plugin-pesan {
+  margin: 0.4rem 0 0;
+  color: #f87171;
+  font-size: 0.78rem;
+  min-height: 1rem;
+}
+
+/* ---------- pratinjau ---------- */
+
+.pratinjau-aksara {
+  width: min(92vw, 72rem);
+  height: min(88vh, 54rem);
+  padding: 0;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--teks);
+  overflow: hidden;
+}
+
+.pratinjau-aksara::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.pratinjau-aksara[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.pratinjau-kepala {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--garis);
+  background: var(--bg-panel);
+}
+
+.pratinjau-kepala h2 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bingkai-pratinjau {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* ---------- toast ---------- */
+
+.toast-wadah {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-width: min(24rem, 90vw);
+  pointer-events: none;
+}
+
+.toast {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--garis);
+  border-left: 3px solid var(--aksen);
+  border-radius: 0.4rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  animation: toast-masuk 0.15s ease-out;
+}
+
+.toast.galat {
+  border-left-color: #f87171;
+}
+
+@keyframes toast-masuk {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
