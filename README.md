@@ -4,7 +4,7 @@ Editor kode berbasis web dengan penyorotan sintaks untuk banyak bahasa. Dibuat d
 
 Tujuan jangka panjangnya adalah editor ringan yang nyaman untuk belajar dan mengerjakan proyek kecil: banyak bahasa, terminal, dan fitur bantuan kode. Peta jalannya ada di [KERANGKA_AKSARA.md](./KERANGKA_AKSARA.md).
 
-> **Status:** Level 1 dan Level 2 sudah berjalan, baik di browser maupun sebagai aplikasi desktop Linux. Editor punya tab, penjelajah folder, simpan langsung ke berkas asli, pencarian proyek, dan pemulihan sesi. Level 3 ke atas belum dibuat.
+> **Status:** Level 1, Level 2, dan Level 3 sudah berjalan, baik di browser maupun sebagai aplikasi desktop Linux. Editor punya tab, penjelajah folder, simpan langsung ke berkas asli, pencarian proyek, pemulihan sesi, command palette, pengaturan tampilan, formatter, tema kustom, pintasan yang bisa diubah, plugin tersimpan, dan pratinjau Markdown/HTML. Level 4 ke atas belum dibuat.
 
 ## 1. Fitur
 
@@ -29,11 +29,18 @@ Tiga label status dipakai di seluruh dokumen ini:
 | Pemulihan tab setelah halaman dimuat ulang | Siap |
 | Tema gelap dan terang | Siap |
 | Status bar: nama file, bahasa, posisi kursor | Siap |
+| Command palette (Ctrl+Shift+P) | Siap |
+| Pengaturan font, lebar tab, dan word wrap | Siap |
+| Format kode dengan Prettier (JS/TS, CSS, HTML, JSON, Markdown, YAML) | Siap |
+| Tema kustom yang dibuat dan disimpan dari dalam aplikasi | Siap |
+| Pintasan keyboard yang bisa diubah lewat Pengaturan | Siap |
+| Plugin JavaScript dengan pemuat dan penyimpanan otomatis | Siap, tanpa kotak pasir |
+| Pratinjau Markdown dan HTML di iframe ber-sandbox | Siap, skrip diblokir |
 | Unit test (Vitest) dan uji browser (Playwright) | Siap |
 | Aplikasi desktop Linux (Electron, AppImage) | Siap |
 | Pelengkapan otomatis dan penanda error (LSP) | Rencana |
 | Terminal | Contoh kode |
-| Plugin buatan sendiri | Contoh kode |
+| Split view | Rencana |
 | Menjalankan kode (runner) | Rencana |
 | Debugger, Git, kolaborasi | Rencana |
 
@@ -48,7 +55,7 @@ Tiga label status dipakai di seluruh dokumen ini:
 
 Versi yang sudah dicoba di mesin pengembangan:
 
-```
+```text
 node v22.23.4
 npm  10.9.9
 git  2.56.1
@@ -91,25 +98,31 @@ npm run dist      # paket AppImage di folder rilis/
 
 ### Versi desktop
 
-Paket siap pakai untuk Linux ada di `rilis/Aksara-0.2.0-x86_64.AppImage` (sekitar 121 MB), dan di [GitHub Releases](https://github.com/aksara26/aksara/releases).
+Paket siap pakai untuk Linux ada di `rilis/Aksara-0.3.0-x86_64.AppImage` (sekitar 121 MB), dan di [GitHub Releases](https://github.com/aksara26/aksara/releases).
 
 Unduh lewat terminal:
 
 ```bash
-curl -L -o Aksara.AppImage https://github.com/aksara26/aksara/releases/download/v0.2.0/Aksara-0.2.0-x86_64.AppImage
-chmod +x Aksara.AppImage
-./Aksara.AppImage
+curl -L -O https://github.com/aksara26/aksara/releases/download/v0.3.0/Aksara-0.3.0-x86_64.AppImage
+chmod +x Aksara-0.3.0-x86_64.AppImage
+./Aksara-0.3.0-x86_64.AppImage
 ```
 
 Atau dengan `wget`:
 
 ```bash
-wget -O Aksara.AppImage https://github.com/aksara26/aksara/releases/download/v0.2.0/Aksara-0.2.0-x86_64.AppImage
+wget https://github.com/aksara26/aksara/releases/download/v0.3.0/Aksara-0.3.0-x86_64.AppImage
 ```
 
 Versi terbaru selalu ada di <https://github.com/aksara26/aksara/releases/latest>.
 
-Jika muncul galat FUSE, jalankan `./Aksara-0.2.0-x86_64.AppImage --appimage-extract-and-run`, atau pasang `libfuse2`.
+Setiap rilis juga menyertakan `SHA256SUMS.txt`. Untuk memeriksa paket yang sudah diunduh:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+Jika muncul galat FUSE, jalankan `./Aksara-0.3.0-x86_64.AppImage --appimage-extract-and-run`, atau pasang `libfuse2`.
 
 Di versi desktop, membuka folder dan menyimpan berkas memakai dialog bawaan sistem, bukan prompt izin browser. Isi tab tetap dipulihkan setelah aplikasi ditutup. Paket Windows dan macOS belum dibangun; membangunnya butuh mesin atau CI dengan sistem operasi tersebut.
 
@@ -118,7 +131,7 @@ Jika ingin membangun proyek ini dari nol di folder kosong:
 ```bash
 npm create vite@latest . -- --template vanilla
 npm install
-npm install codemirror @codemirror/state @codemirror/view @codemirror/commands @codemirror/language @codemirror/language-data @lezer/highlight
+npm install codemirror @codemirror/state @codemirror/view @codemirror/commands @codemirror/language @codemirror/language-data @lezer/highlight prettier marked
 ```
 
 Saat `npm create vite` bertanya karena folder tidak kosong, pilih **Ignore files and continue**. Jangan pilih *Remove existing files*, karena dokumen ini dan kode akan terhapus.
@@ -140,7 +153,15 @@ Saat `npm create vite` bertanya karena folder tidak kosong, pilih **Ignore files
 | Mencari teks di tab aktif | **Ctrl+F** |
 | Mengganti teks | **Ctrl+H** atau lewat panel cari |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Y** |
-| Mengganti tema | Tombol **Tema** di bagian atas |
+| Mengganti tema cepat | Tombol **Tema** atau **Ctrl+T** (bergantian gelap/terang) |
+| Mengelola dan membuat tema | **Pengaturan** → tab **Tema** → **Kelola tema** |
+| Membuka command palette | **Ctrl+Shift+P**, atau tombol **Perintah** |
+| Mengubah font, lebar tab, word wrap | Tombol **Pengaturan**, atau **Ctrl+,** |
+| Mengubah pintasan keyboard | **Pengaturan** → tab **Shortcut**, lalu isi kombinasi baru |
+| Memformat dokumen | Tombol **Format** atau **Shift+Alt+F** |
+| Pratinjau Markdown/HTML | Tombol **Pratinjau** atau **Ctrl+Shift+V** |
+| Memasang plugin | Tombol **Plugin**, lalu pilih satu berkas `.js` |
+| Menghapus plugin | Tombol **Plugin**, lalu **Hapus** pada plugin yang dipasang |
 | Indentasi dengan Tab | Tekan **Tab**; untuk keluar dari editor pakai **Escape** lalu **Tab** |
 
 Deteksi bahasa berjalan otomatis dari **nama file**. File `skrip.txt` yang isinya kode Python tetap dianggap teks biasa; untuk kasus itu, pilih bahasanya lewat dropdown. Pilihan manual berlaku untuk file yang sedang terbuka dan ikut tersimpan saat halaman dimuat ulang.
@@ -160,11 +181,21 @@ Di aplikasi desktop, tabel di atas tetap berlaku, tetapi dialog izin browser dig
 
 Isi tab, nama, bahasa pilihan, dan isi berkas disimpan di IndexedDB. Saat halaman dimuat ulang, tab-tab itu kembali. Izin menulis ke berkas tidak selalu bisa dipulihkan otomatis oleh browser; jika diminta, setujui izinnya sekali lagi. Untuk folder proyek, pilih ulang folder yang sama lewat **Buka folder** setelah memuat ulang.
 
+**Format** memakai Prettier yang dimuat saat pertama kali dipakai. Bahasa yang didukung saat ini: JavaScript/JSX, TypeScript/TSX, CSS/SCSS/LESS, HTML/Vue, JSON/JSONC, Markdown/MDX, dan YAML. Python, C, C++, Go, dan Rust belum punya formatter; tombol Format akan menampilkan pesan bahwa bahasa itu belum didukung.
+
+**Tema** bisa diganti cepat lewat tombol **Tema** (gelap/terang) atau diatur dari **Pengaturan** → tab **Tema**. Di sana ada tema bawaan dan tombol **Kelola tema** untuk membuat tema kustom: pilih warna latar, teks, panel, dan warna penyorotan sintaks. Tema kustom disimpan di `localStorage` dan tetap dipakai setelah halaman dimuat ulang.
+
+**Plugin** adalah satu berkas `.js` yang mengekspor `{ nama, activate(api) }`. Plugin berjalan di halaman yang sama dengan editor dan punya akses penuh ke DOM, localStorage, isi dokumen, serta jaringan. Sumber plugin disimpan di `localStorage`, lalu dimuat otomatis setiap halaman dibuka. Pasang hanya plugin yang kamu tulis sendiri atau sudah kamu baca seluruhnya, dan hapus lewat tombol **Plugin** bila tidak dipakai lagi. Contoh ada di `extensions/contoh-plugin.js`.
+
+**Pratinjau** membuka Markdown atau HTML di iframe dengan `sandbox` kosong. Artinya skrip di dalam dokumen tidak berjalan dan dokumen tidak bisa menyentuh aplikasi. Untuk HTML yang butuh JavaScript, pratinjau ini hanya menampilkan tampilan statis.
+
+**Pintasan** bawaan dapat diubah di **Pengaturan** → tab **Shortcut**. Isinya kombinasi seperti `Ctrl+Shift+P` atau `Shift+Alt+F`. Tombol **Reset ke default** mengembalikan pintasan bawaan. Pintasan yang tidak dikenal ditolak dengan pesan di dialog.
+
 ## 5. Struktur folder
 
 Saat ini:
 
-```
+```text
 editorcode/
 ├── README.md               # dokumen ini
 ├── KERANGKA_AKSARA.md      # dasar teknis dan sistem bahasa
@@ -184,8 +215,14 @@ editorcode/
 │   ├── files/              # buka, simpan, sesi, penjelajah folder
 │   ├── search/             # pencarian teks dan folder
 │   ├── platform/           # deteksi desktop dan jembatan berkas
-│   ├── ui/                 # dialog teks
-│   └── themes/             # tema gelap dan terang
+│   ├── settings/           # pengaturan tampilan di localStorage
+│   ├── commands/           # registry perintah
+│   ├── format/             # pemetaan parser dan Prettier
+│   ├── plugins/            # pemuat plugin
+│   ├── preview/            # pratinjau Markdown/HTML
+│   ├── ui/                 # dialog, palette, toast, pencocokan pintasan
+│   └── themes/             # tema bawaan dan tema kustom
+├── extensions/             # contoh plugin
 ├── tests/
 │   ├── unit/               # Vitest
 │   └── e2e/                # Playwright
@@ -206,6 +243,7 @@ Aksara dirancang untuk dipakai di komputer sendiri. Beberapa hal yang harus diin
 4. **Jangan taruh API key di frontend.** Simpan di backend.
 5. **Izin tulis hanya sebatas yang kamu setujui.** Aksara tidak bisa membaca atau menulis berkas di luar folder yang kamu pilih. Saat memilih folder, hanya buka folder yang kamu percaya, karena Aksara bisa membuat, mengubah nama, dan menghapus berkas di dalamnya.
 6. **Ini bukan kotak pasir.** Fitur-fitur ini adalah alat untuk kodemu sendiri, bukan tempat mengeksekusi kode yang tidak dipercaya.
+7. **Plugin tersimpan berjalan otomatis.** Sumber plugin disimpan di browser dan dijalankan lagi setiap halaman dibuka. Hapus plugin yang tidak dipakai lewat tombol **Plugin**.
 
 ## 7. Masalah umum
 
@@ -221,6 +259,12 @@ Aksara dirancang untuk dipakai di komputer sendiri. Beberapa hal yang harus diin
 | Perubahan tidak masuk ke berkas asli | Browser bukan Chromium (memakai unduhan), atau izin tulis ditolak |
 | Tombol **Buka folder** tidak aktif | Browser bukan Chromium. Pakai Chrome atau Edge |
 | Daftar proyek kosong setelah muat ulang | Di browser, izin folder tidak dipulihkan otomatis; klik **Buka folder** dan pilih folder yang sama |
+| Format menolak berkas | Bahasa itu belum punya formatter. Yang didukung: JS/TS, CSS, HTML, JSON, Markdown, YAML |
+| Format gagal dengan pesan sintaks | Prettier menemukan kesalahan sintaks; perbaiki dulu berkasnya |
+| Plugin tidak mau dipasang | Pastikan berkas `.js` mengekspor default `{ nama, activate(api) }`. Beberapa konfigurasi CSP memblokir impor `blob:` |
+| Plugin hilang setelah menutup browser | `localStorage` diblokir atau penuh, sehingga sumber plugin gagal disimpan |
+| Pintasan baru tidak bekerja | Pastikan formatnya dikenal, misalnya `Ctrl+Shift+P`; pintasan yang bentrok dengan sistem tetap bisa direbut browser |
+| Pratinjau HTML kosong | Skrip diblokir oleh sandbox. Pratinjau hanya menampilkan HTML statis |
 | AppImage tidak mau jalan | Pasang `libfuse2`, atau jalankan dengan `--appimage-extract-and-run` |
 | `node-pty` gagal dipasang (Level 5) | Linux: butuh `python3`, `make`, `g++`. Windows: butuh Visual Studio Build Tools |
 | Terminal menolak koneksi | Asal halaman tidak cocok. Jalankan Vite di `localhost` atau `127.0.0.1`, bukan alamat IP lain |
@@ -233,16 +277,16 @@ Pengerjaan dibagi enam level. Satu level dianggap selesai hanya jika seluruh daf
 |---|---|---|
 | 1 | Editor dasar: penyorotan sintaks, buka/unduh, tema | Selesai, diuji di browser |
 | 2 | Kelola proyek: tab, penjelajah folder, simpan langsung, cari proyek | Selesai, diuji otomatis |
-| 3 | Kenyamanan: command palette, pengaturan, format kode | Berikutnya |
-| 4 | Kecerdasan kode: LSP untuk satu bahasa | Belum mulai |
+| 3 | Kenyamanan: command palette, pengaturan, tema kustom, pintasan, format kode, plugin, pratinjau | Selesai, diuji otomatis |
+| 4 | Kecerdasan kode: LSP untuk satu bahasa | Berikutnya |
 | 5 | Menjalankan kode: terminal dan runner | Belum mulai |
 | 6 | Lanjutan: debugger, plugin berizin, kolaborasi, AI | Belum mulai |
 
-Level 2 lulus uji otomatis: 20 unit test (Vitest) dan 15 uji browser (Playwright di Chromium headless). Uji browser memakai folder dan handle tiruan, jadi dialog izin asli, ubah nama, dan hapus di disk tetap perlu dicoba manual sekali.
+Level 3 lulus uji otomatis: 45 unit test (Vitest) dan 24 uji browser (Playwright di Chromium headless). Uji browser mencakup command palette, pengaturan yang bertahan setelah muat ulang, pintasan yang diubah, tema kustom, format JavaScript, penolakan format Python, pemasangan plugin contoh beserta perintahnya, plugin yang dimuat otomatis setelah reload dan bisa dihapus, serta pratinjau Markdown di iframe ber-sandbox. Uji browser memakai folder dan handle tiruan, jadi dialog izin asli, ubah nama, dan hapus di disk tetap perlu dicoba manual sekali.
 
-Versi desktop Linux sudah dibangun dan diuji asap tanpa GUI: halaman memuat, preload aktif, dan operasi tulis/baca/ubah nama/hapus berjalan. Tampilan di sesi grafis sungguhan dan paket Windows/macOS belum diuji. Catatan lengkapnya ada di KERANGKA bagian 10.
+Versi desktop Linux sudah dibangun dan diuji asap tanpa GUI. Uji asapnya sekarang ikut menjalankan command palette, format Prettier, plugin dari `blob:`, pratinjau Markdown, dan pengaturan font. Tampilan di sesi grafis sungguhan dan paket Windows/macOS belum diuji. Catatan lengkapnya ada di KERANGKA bagian 10.
 
-Target berikutnya adalah **Level 3**: command palette, halaman pengaturan, plugin, dan format kode.
+Satu butir Level 3 sengaja belum dikerjakan: **split view**. Fitur itu belum masuk kode dan tidak dihitung selesai. Target berikutnya adalah **Level 4**: LSP untuk satu bahasa.
 
 ## 9. Untuk pengembang
 
@@ -254,6 +298,9 @@ Lisensi belum ditetapkan. Tambahkan sebelum proyek dibagikan ke publik.
 
 - CodeMirror 6 — <https://codemirror.net>
 - Vite — <https://vite.dev>
+- Prettier — <https://prettier.io/docs/browser>
+- marked — <https://marked.js.org>
+- Electron (aplikasi desktop) — <https://www.electronjs.org>
 - Language Server Protocol — <https://microsoft.github.io/language-server-protocol/>
 - xterm.js — <https://xtermjs.org>
-- Tauri (aplikasi desktop) — <https://tauri.app>
+- Tauri (alternatif desktop) — <https://tauri.app>

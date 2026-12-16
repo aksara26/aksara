@@ -4,9 +4,9 @@ Dokumen ini adalah **dasar pembangunan** Aksara: keputusan teknis, sistem bahasa
 
 Untuk penjelasan aplikasi dan cara memakainya, buka [README.md](./README.md). Dokumen ini untuk saat menulis kode.
 
-> **Status:** Level 1 dan Level 2 **sudah ditulis, dijalankan, dan diuji otomatis**, termasuk paket desktop Linux (Electron, AppImage). Bagian 5 berisi salinan berkas asli sampai Level 2 dan jembatan desktop. Kode plugin (bagian 6) dan terminal (bagian 7) masih rancangan dan belum diuji.
+> **Status:** Level 1, Level 2, dan Level 3 **sudah ditulis, dijalankan, dan diuji otomatis**, termasuk paket desktop Linux (Electron, AppImage). Bagian 5 berisi salinan berkas asli sampai Level 3 dan jembatan desktop. Terminal (bagian 7) masih rancangan dan belum diuji.
 
-Isi: [1. Ringkasan](#1-ringkasan) · [2. Keputusan arsitektur](#2-keputusan-arsitektur) · [3. Sistem bahasa](#3-sistem-bahasa) · [4. Struktur folder](#4-struktur-folder) · [5. Kode Level 1 dan Level 2](#5-kode-level-1-dan-level-2) · [6. Plugin](#6-plugin) · [7. Terminal](#7-terminal) · [8. Keamanan](#8-keamanan) · [9. Roadmap](#9-roadmap) · [10. Verifikasi Level 1 dan Level 2](#10-verifikasi-level-1-dan-level-2) · [11. Glosarium](#11-glosarium) · [12. Referensi](#12-referensi)
+Isi: [1. Ringkasan](#1-ringkasan) · [2. Keputusan arsitektur](#2-keputusan-arsitektur) · [3. Sistem bahasa](#3-sistem-bahasa) · [4. Struktur folder](#4-struktur-folder) · [5. Kode Level 1 sampai Level 3](#5-kode-level-1-sampai-level-3) · [6. Plugin](#6-plugin) · [7. Terminal](#7-terminal) · [8. Keamanan](#8-keamanan) · [9. Roadmap](#9-roadmap) · [10. Verifikasi Level 1 sampai Level 3](#10-verifikasi-level-1-sampai-level-3) · [11. Glosarium](#11-glosarium) · [12. Referensi](#12-referensi)
 
 ---
 
@@ -20,9 +20,12 @@ Aksara adalah editor kode berbasis web. Bagian intinya:
 | Build dan dev server | Vite | Level 1 |
 | Penyorotan sintaks | `@codemirror/language-data` | Level 1 |
 | Tab, sesi, dan penjelajah folder | CodeMirror `EditorState`, IndexedDB, File System Access API | Level 2 |
+| Aplikasi desktop Linux | Electron + protokol `app://` | Level 2 |
+| Formatter di browser | Prettier standalone | Level 3 |
+| Pratinjau Markdown/HTML | `marked` + iframe ber-sandbox | Level 3 |
 | Jembatan LSP | Node.js + WebSocket | Level 4 |
 | Terminal | xterm.js + node-pty | Level 5 |
-| Aplikasi desktop | Tauri atau Electron | Level 6 |
+| Paket desktop lintas platform | Tauri atau Electron | Level 6 |
 
 Prinsip yang dipegang sepanjang pengerjaan:
 
@@ -85,11 +88,14 @@ Konsekuensinya, ukuran paket besar (sekitar 121 MB) karena membawa Chromium. Tau
 
 ### 2.4 Model plugin
 
-Plugin adalah satu file `.js` yang dipasang pengguna lewat tombol, lalu dijalankan di halaman yang sama dengan editor.
+Plugin adalah satu file `.js` yang dipasang pengguna lewat tombol **Plugin**, lalu dijalankan di halaman yang sama dengan editor. Implementasinya sudah ada sejak Level 3 (kode di 5.26, contoh di 5.28).
 
-- **Tanpa kotak pasir.** Plugin punya akses penuh ke halaman, termasuk data editor.
-- **Hanya untuk kode sendiri.** Dokumen wajib memperingatkan ini, dan README sudah melakukannya.
-- **Hilang saat halaman dimuat ulang.** Penyimpanan plugin tetap belum dirancang.
+- **Pemuatan:** isi berkas diubah menjadi `Blob`, lalu diimpor dengan `import(URL.createObjectURL(...))`.
+- **Penyimpanan:** teks sumber plugin disimpan di `localStorage` dengan kunci `aksara-plugin-terpasang`, lalu dimuat ulang otomatis setiap halaman dibuka. Memasang plugin dengan nama yang sama mengganti entri lama, dan tombol **Hapus** mencabut perintahnya tanpa reload.
+- **API sempit:** plugin hanya menerima `getDoc`, `getSelection`, `replaceSelection`, `insert`, `addCommand`, dan `pesan`.
+- **Tanpa kotak pasir.** Plugin punya akses penuh ke halaman, termasuk DOM, `localStorage`, jaringan, dan data editor. UI wajib menampilkan peringatan sebelum memasang.
+- **Hanya untuk kode sendiri.** README dan dialog pemasangan memperingatkan ini, termasuk bahwa plugin tersimpan berjalan otomatis.
+- **Tidak bisa `import` paket npm.** Blob tidak punya resolusi modul. Plugin harus satu berkas mandiri.
 
 Alternatif yang lebih aman (iframe terpisah + pesan terstruktur) sengaja ditunda ke Level 6 bersama "sistem plugin dengan izin terbatas".
 
@@ -99,6 +105,7 @@ Alternatif yang lebih aman (iframe terpisah + pesan terstruktur) sengaja ditunda
 |---|---|
 | 1 | Unduh salinan lewat Blob. Tidak menyentuh file asli. |
 | 2 | File System Access API (`showSaveFilePicker`, handle folder), hanya Chromium, butuh secure context. Sesi tab disimpan di IndexedDB. Firefox dan Safari tetap mengunduh salinan |
+| 3 | Pengaturan tampilan, pintasan, tema aktif, tema kustom, dan sumber plugin di `localStorage`. Plugin yang tersimpan dimuat otomatis saat halaman dibuka |
 | 6 | Tauri: akses file langsung |
 
 Setiap tab **wajib** punya tanda "belum disimpan". Tanpa itu, pengguna bisa mengira berkas asli sudah berubah padahal belum, terutama di browser yang hanya mengunduh salinan.
@@ -122,28 +129,34 @@ Setiap bahasa bisa didukung bertahap. Tidak semua bahasa butuh keempat lapis.
 
 Lapis 1 murah dan bisa menyala untuk puluhan bahasa sekaligus. Lapis 2–4 mahal: tiap bahasa butuh program tambahan, konfigurasi, dan pengujian.
 
+Sejak Level 3, lapis 3 punya dua jalur. **Prettier** berjalan di browser untuk JavaScript/TypeScript, CSS/SCSS/LESS, HTML/Vue, JSON/JSONC, Markdown/MDX, dan YAML. Bahasa yang tidak punya formatter JavaScript (Python, C, C++, Go, Rust) nanti memakai program CLI di `server/`. Karena itu, aturan "frontend tidak menyimpan perintah" berlaku untuk perintah proses, bukan untuk Prettier yang seluruhnya berjalan di halaman.
+
 ### 3.2 Aturan penambahan bahasa
 
 1. **Lapis 1 tidak diedit per bahasa.** `@codemirror/language-data` sudah memetakan ekstensi file ke mode penyorotan. Menambah bahasa berarti memastikan ekstensinya dikenali, bukan menulis kode baru.
 2. **Lapis 2–4 satu bahasa dulu sampai selesai**, memenuhi daftar di bagian 3.5, baru bahasa kedua.
-3. **Frontend tidak menyimpan perintah.** Frontend hanya perlu tahu nama tampilan bahasa. Perintah LSP, formatter, dan runner hidup di `server/`.
+3. **Frontend tidak menyimpan perintah proses.** Perintah LSP, formatter CLI, dan runner hidup di `server/`. Pengecualian: formatter JavaScript murni seperti Prettier boleh berjalan di browser karena tidak memanggil proses sistem.
 4. **Perintah dijalankan sebagai daftar argumen, tanpa shell.** Nama file diisi sebagai satu argumen utuh, sehingga nama file aneh tidak bisa menyisipkan perintah lain.
 5. **Pemuatan bahasa bersifat lazy.** `desc.load()` memuat paket bahasa saat file dibuka. Jangan mengimpor semua bahasa di awal.
 6. **Deteksi otomatis selalu bisa ditimpa manual.** Nama file tidak selalu cukup: berkas tanpa ekstensi, ekstensi ambigu, atau kode yang ditempel ke editor kosong. Dropdown bahasa menyelesaikannya tanpa mengubah deteksi otomatis.
 
 ### 3.3 Pembagian tanggung jawab
 
-```
+```text
 Frontend (src/languages/)
   nama file  ->  LanguageDescription  ->  dukungan penyorotan
   hanya itu. Tidak ada daftar perintah.
+
+Frontend (src/format/)
+  nama file  ->  parser Prettier  ->  teks diformat di browser
+  hanya untuk bahasa yang didukung Prettier.
 
 Backend (server/languages/)
   id bahasa  ->  { lsp, format, build, run }
   menjalankan proses, menangani stdout/stderr, mengirim hasil
 ```
 
-Frontend **tidak** mengirim perintah apa pun ke backend. Yang dikirim hanya id bahasa dan isi file. Backend memutuskan perintahnya sendiri. Ini mencegah halaman web menyuruh server menjalankan apa saja.
+Frontend **tidak** mengirim perintah proses apa pun ke backend. Yang dikirim hanya id bahasa dan isi file. Backend memutuskan perintahnya sendiri. Ini mencegah halaman web menyuruh server menjalankan apa saja.
 
 ### 3.4 Bentuk entri registry (Level 4 ke atas)
 
@@ -247,7 +260,7 @@ Dukungan LSP beberapa proyek di atas masih berubah status. **Verifikasi ulang sa
 
 ### 4.1 Sekarang
 
-```
+```text
 editorcode/
 ├── README.md
 ├── KERANGKA_AKSARA.md
@@ -262,6 +275,8 @@ editorcode/
 │   └── preload.cjs       # jembatan IPC ke renderer
 ├── build/
 │   └── icon.png          # ikon aplikasi
+├── extensions/
+│   └── contoh-plugin.js  # plugin contoh untuk Level 3
 ├── src/
 │   ├── main.js
 │   ├── editor/
@@ -281,24 +296,45 @@ editorcode/
 │   │   └── cari.js       # cari di teks dan folder
 │   ├── platform/
 │   │   └── desktop.js    # deteksi Electron dan handle berkas native
+│   ├── settings/
+│   │   └── settings.js   # pengaturan tampilan di localStorage
+│   ├── commands/
+│   │   └── registry.js   # pendaftaran dan pencarian perintah
+│   ├── format/
+│   │   ├── parsers.js    # nama file -> parser Prettier
+│   │   └── format.js     # pemuatan Prettier dan pluginnya
+│   ├── plugins/
+│   │   └── loader.js     # impor plugin dari blob URL
+│   ├── preview/
+│   │   └── preview.js    # pratinjau Markdown/HTML ber-sandbox
 │   ├── ui/
-│   │   └── dialog.js     # dialog teks pengganti window.prompt
+│   │   ├── dialog.js     # dialog teks pengganti window.prompt
+│   │   ├── palette.js    # command palette
+│   │   ├── settings.js   # dialog pengaturan
+│   │   ├── shortcut.js   # normalisasi dan pencocokan pintasan
+│   │   └── toast.js      # pesan singkat
 │   └── themes/
-│       └── aksara.js     # tema gelap dan terang
+│       ├── aksara.js     # id tema -> ekstensi CodeMirror
+│       └── custom.js     # data tema bawaan dan tema kustom
 ├── tests/
 │   ├── unit/
 │   │   ├── model.test.js
-│   │   └── cari.test.js
+│   │   ├── cari.test.js
+│   │   ├── format.test.js
+│   │   ├── perintah.test.js
+│   │   └── shortcut.test.js
 │   └── e2e/
 │       ├── editor.spec.js
-│       └── folder.spec.js
+│       ├── folder.spec.js
+│       ├── kustom.spec.js
+│       └── level3.spec.js
 ├── dist/                 # hasil build web, tidak disimpan di git
-└── rilis/                # paket AppImage, tidak disimpan di git
+└── rilis/                # paket AppImage + SHA256SUMS, tidak disimpan di git
 ```
 
 ### 4.2 Target Level 1 (sudah tercapai)
 
-```
+```text
 editorcode/
 ├── index.html
 ├── styles.css
@@ -321,21 +357,25 @@ editorcode/
 
 ### 4.3 Target akhir
 
-```
+```text
 editorcode/
 ├── src/
 │   ├── main.js
 │   ├── editor/       # setup editor (Level 1)
 │   ├── languages/    # deteksi bahasa (Level 1), registry tampilan (Level 3)
 │   ├── files/        # buka, unduh (Level 1), tab dan explorer (Level 2)
-│   ├── terminal/     # tampilan xterm.js (Level 5)
+│   ├── settings/     # pengaturan tampilan dan pintasan (Level 3)
+│   ├── commands/     # registry perintah (Level 3)
+│   ├── format/       # formatter Prettier (Level 3)
 │   ├── plugins/      # pemuat plugin (Level 3)
+│   ├── preview/      # pratinjau Markdown/HTML (Level 3)
+│   ├── terminal/     # tampilan xterm.js (Level 5)
 │   ├── platform/     # jembatan desktop (Level 2)
-│   ├── ui/           # dialog (Level 2)
-│   ├── themes/       # tema (Level 1)
+│   ├── ui/           # dialog, palette, toast, pintasan (Level 2–3)
+│   ├── themes/       # tema bawaan dan tema kustom (Level 1–3)
 │   └── lsp/          # klien LSP (Level 4)
 ├── desktop/          # Electron: proses utama dan preload (Level 2)
-├── extensions/       # plugin buatan pengguna (Level 3)
+├── extensions/       # plugin contoh (Level 3)
 └── server/
     ├── languages/    # registry perintah per bahasa (Level 4)
     ├── lsp.js        # jembatan WebSocket ke language server (Level 4)
@@ -346,7 +386,7 @@ Folder dibuat saat isinya mulai ditulis, bukan sebelumnya.
 
 ---
 
-## 5. Kode Level 1 dan Level 2
+## 5. Kode Level 1 sampai Level 3
 
 Bagian ini adalah salinan berkas asli yang **sudah dijalankan** dan diuji di proyek. Anggap sebagai dokumentasi kode sekaligus rujukan saat mengubahnya.
 
@@ -365,15 +405,28 @@ Perbedaan dari rancangan awal, beserta alasannya:
 | Sesi hilang saat muat ulang | Sesi tab di IndexedDB | Nama, isi, bahasa, dan jalur kembali setelah reload |
 | Simpan hanya mengunduh salinan | Handle berkas + File System Access API | Menulis ke berkas asli di Chromium; unduhan tetap jadi cadangan |
 | Tanpa pencarian proyek | Cari di tab terbuka dan folder di disk | Satu tempat untuk menemukan teks di seluruh proyek |
-| Tanpa test otomatis | Vitest 20 unit test + Playwright 15 uji browser | Perubahan tidak merusak alur yang sudah jalan |
+| Tanpa pengaturan | Compartment CodeMirror + `localStorage` | Font, tab, dan word wrap berubah tanpa membuat ulang state |
+| Formatter hanya rancangan | Prettier standalone dimuat dinamis | Chunk besar tidak masuk bundel awal |
+| Plugin belum ada | Pemuat blob URL + registry perintah + penyimpanan sumber | Perintah bawaan dan plugin memakai jalur yang sama, plugin bertahan setelah reload |
+| Tema hanya dua pilihan | Tema bawaan berupa data + tema kustom buatan pengguna | Warna bisa diubah tanpa menyentuh kode |
+| Pintasan hardcode | Satu pencocok pintasan global + pengaturan | Semua perintah memakai jalur yang sama dan bisa diubah |
+| Pratinjau belum ada | iframe dengan `sandbox` kosong | Markdown/HTML tidak bisa menyentuh aplikasi |
+| Tanpa test otomatis | Vitest 45 unit test + Playwright 24 uji browser | Perubahan tidak merusak alur yang sudah jalan |
 
-Pola Level 2, sebelum masuk ke kode:
+Pola Level 2 dan 3, sebelum masuk ke kode:
 
 - **Satu `EditorView`, satu `EditorState` per tab.** View adalah wadah yang tampil di halaman; state menyimpan dokumen, riwayat undo, dan pilihan. Saat pindah tab, `view.setState()` menukar state. Karena itu `extensions` harus dibuat di dalam `buatEditor`, bukan di tingkat modul.
 - **Sesi adalah data biasa.** Setiap tab disimpan sebagai `{ nama, teks, teksTersimpan, bahasaNama, jalur, handle }`. IndexedDB menampungnya, dengan debounce 400 ms saat mengetik dan simpan langsung setelah aksi penting.
 - **Simpan memakai handle.** Handle berkas (atau folder) adalah pegangan ke lokasi asli. Browser bisa mencabut izinnya kapan saja, jadi setiap simpan memeriksa `queryPermission` dan meminta ulang bila perlu.
 - **Pencarian menggabungkan dua sumber.** Tab yang terbuka dibaca dari memori; sisanya dibaca dari folder di disk. Hasil dideduplikasi lewat `jalur`.
 - **Desktop memakai jembatan IPC.** Electron tidak menyediakan File System Access API. Di sana, `src/platform/desktop.js` membaca `window.aksaraDesktop` (dipasang preload) dan memakai handle berupa data biasa `{ __aksara, jalur }` yang bisa disimpan di IndexedDB.
+- **Perintah adalah data.** Registry menyimpan `{ id, label, jalan, pintasan, keterangan }`. Command palette, tombol, dan pintasan keyboard memanggil id yang sama. Plugin menambah perintah lewat registry, jadi tidak perlu mengubah UI palette.
+- **Pengaturan memakai Compartment.** Font, lebar tab, dan word wrap hidup di satu compartment. Saat pengaturan berubah, hanya compartment itu yang dikonfigurasi ulang; dokumen dan riwayat undo tetap utuh. Tab yang tidak aktif dikonfigurasi ulang saat dipilih.
+- **Prettier dimuat dinamis.** `src/format/parsers.js` hanya memetakan nama berkas ke parser. Modul Prettier dan pluginnya baru diimpor saat Format dijalankan, lalu di-cache per kelompok parser.
+- **Plugin memakai API sempit.** `src/plugins/loader.js` mengubah berkas menjadi blob, mengimpor default export, lalu menyerahkan objek API yang hanya berisi operasi editor. Sumbernya disimpan `main.js` agar bisa dimuat lagi saat halaman dibuka. Plugin tetap berjalan di halaman yang sama, jadi ini bukan kotak pasir.
+- **Pintasan dicocokkan sekali.** `src/ui/shortcut.js` menormalkan dan mencocokkan kombinasi tombol. `main.js` mendengarkan `keydown` di fase capture, lalu menjalankan perintah dari registry. Tidak ada keymap per perintah yang bisa memicu aksi ganda.
+- **Tema adalah data.** `src/themes/custom.js` menyimpan tema bawaan dan tema kustom dalam bentuk `{ nama, variabel, highlight }`. `temaDari(id)` mengubahnya menjadi ekstensi CodeMirror, sehingga tema buatan pengguna langsung dipakai tanpa mendaftar ulang.
+- **Pratinjau di origin opaque.** iframe memakai atribut `sandbox` kosong: tanpa `allow-scripts`, tanpa `allow-same-origin`. Dokumen yang dipratinjau tidak bisa membaca `localStorage` aplikasi atau mengubah DOM induk.
 
 ### 5.1 `index.html`
 
@@ -394,7 +447,12 @@ Pola Level 2, sebelum masuk ke kode:
       </label>
       <button id="baru" type="button" title="Tab baru">Baru</button>
       <button id="save" type="button" title="Simpan (Ctrl+S)">Simpan</button>
-      <button id="theme" type="button">Tema</button>
+      <button id="format" type="button" title="Format kode (Shift+Alt+F)">Format</button>
+      <button id="pratinjau" type="button" title="Pratinjau Markdown atau HTML (Ctrl+Shift+V)">Pratinjau</button>
+      <button id="palet" type="button" title="Command palette (Ctrl+Shift+P)">Perintah</button>
+      <button id="theme" type="button" title="Ganti tema cepat (Ctrl+T)">Tema</button>
+      <button id="pengaturan" type="button" title="Pengaturan editor (Ctrl+,)">Pengaturan</button>
+      <button id="plugin" type="button" title="Kelola plugin JavaScript">Plugin</button>
       <label class="pilihan">
         Bahasa
         <select id="bahasa" title="Pilih bahasa secara manual"></select>
@@ -496,6 +554,7 @@ body {
 
 #bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
@@ -613,6 +672,7 @@ select {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  font-size: var(--ukuran-font);
 }
 
 .cm-editor {
@@ -843,125 +903,322 @@ select {
   border-color: var(--aksen);
   color: var(--aksen);
 }
+
+/* ---------- command palette ---------- */
+
+.palet {
+  width: min(38rem, 92vw);
+  max-height: min(70vh, 34rem);
+  padding: 0;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+  overflow: hidden;
+}
+
+.palet::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.palet-kotak {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.palet-input {
+  font: inherit;
+  font-size: 1rem;
+  padding: 0.8rem 1rem;
+  border: none;
+  border-bottom: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+  outline: none;
+}
+
+.palet-daftar {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.palet-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: none;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.palet-item:hover,
+.palet-item.terpilih {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.palet-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palet-pintasan {
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.palet-kosong {
+  padding: 0.8rem;
+  color: var(--editor-gutter);
+  font-size: 0.85rem;
+}
+
+.palet-petunjuk {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  border-top: 1px solid var(--garis);
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+}
+
+/* ---------- pengaturan ---------- */
+
+.pengaturan-aksara {
+  width: min(24rem, 92vw);
+}
+
+.baris-pengaturan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.55rem 0;
+  font-size: 0.85rem;
+}
+
+.baris-pengaturan input[type="number"] {
+  width: 5.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--garis);
+  background: var(--bg);
+  color: var(--teks);
+}
+
+.baris-centang {
+  justify-content: flex-start;
+}
+
+.baris-centang input {
+  accent-color: var(--aksen);
+}
+
+.catatan-pengaturan {
+  margin: 0.75rem 0 0;
+  color: var(--editor-gutter);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+/* ---------- plugin ---------- */
+
+.plugin-aksara {
+  width: min(30rem, 92vw);
+}
+
+.plugin-peringatan {
+  border: 1px solid #b45309;
+  background: rgba(180, 83, 9, 0.12);
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.4rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.plugin-peringatan strong {
+  color: #f59e0b;
+}
+
+.plugin-aksara input[type="file"] {
+  width: 100%;
+  margin: 0.7rem 0 0.2rem;
+  font-size: 0.8rem;
+  color: var(--teks);
+}
+
+.plugin-pesan {
+  margin: 0.4rem 0 0;
+  color: #f87171;
+  font-size: 0.78rem;
+  min-height: 1rem;
+}
+
+/* ---------- pratinjau ---------- */
+
+.pratinjau-aksara {
+  width: min(92vw, 72rem);
+  height: min(88vh, 54rem);
+  padding: 0;
+  border: 1px solid var(--garis);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--teks);
+  overflow: hidden;
+}
+
+.pratinjau-aksara::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.pratinjau-aksara[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.pratinjau-kepala {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--garis);
+  background: var(--bg-panel);
+}
+
+.pratinjau-kepala h2 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bingkai-pratinjau {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+/* ---------- toast ---------- */
+
+.toast-wadah {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-width: min(24rem, 90vw);
+  pointer-events: none;
+}
+
+.toast {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--garis);
+  border-left: 3px solid var(--aksen);
+  border-radius: 0.4rem;
+  background: var(--bg-panel);
+  color: var(--teks);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  animation: toast-masuk 0.15s ease-out;
+}
+
+.toast.galat {
+  border-left-color: #f87171;
+}
+
+@keyframes toast-masuk {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 ```
 
 ### 5.3 `src/themes/aksara.js`
 
 ```js
-import { EditorView } from "@codemirror/view";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { tags as t } from "@lezer/highlight";
+import { TEMA_BAWAAN, buatTemaCodeMirror, daftarTema } from "./custom.js";
 
-// Warna diambil dari variabel CSS di styles.css.
-const kerangka = {
-  "&": {
-    height: "100%",
-    backgroundColor: "var(--editor-bg)",
-    color: "var(--editor-fg)",
-  },
-  "&.cm-focused": { outline: "none" },
-  ".cm-content": {
-    fontFamily: "var(--font-editor)",
-    fontSize: "var(--ukuran-font)",
-    caretColor: "var(--editor-caret)",
-  },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--editor-caret)" },
-  ".cm-selectionBackground, .cm-content ::selection": {
-    backgroundColor: "var(--editor-selection) !important",
-  },
-  ".cm-gutters": {
-    backgroundColor: "var(--editor-bg)",
-    color: "var(--editor-gutter)",
-    border: "none",
-  },
-  ".cm-activeLine": { backgroundColor: "var(--editor-active-line)" },
-  ".cm-activeLineGutter": { backgroundColor: "var(--editor-active-line)" },
-  ".cm-panels": {
-    backgroundColor: "var(--editor-bg)",
-    color: "var(--editor-fg)",
-    borderTop: "1px solid var(--garis)",
-  },
-  ".cm-searchMatch": { backgroundColor: "var(--editor-match)" },
-  ".cm-tooltip": {
-    backgroundColor: "var(--editor-bg)",
-    color: "var(--editor-fg)",
-    border: "1px solid var(--garis)",
-  },
-};
-
-const tampilanGelap = EditorView.theme(kerangka, { dark: true });
-const tampilanTerang = EditorView.theme(kerangka, { dark: false });
-
-const warnaGelap = HighlightStyle.define([
-  { tag: t.keyword, color: "#c084fc" },
-  { tag: t.string, color: "#86efac" },
-  { tag: t.number, color: "#fdba74" },
-  { tag: t.bool, color: "#fdba74" },
-  { tag: t.comment, color: "#64748b", fontStyle: "italic" },
-  { tag: t.function(t.variableName), color: "#7dd3fc" },
-  { tag: t.definition(t.variableName), color: "#e2e8f0" },
-  { tag: t.typeName, color: "#5eead4" },
-  { tag: t.className, color: "#5eead4" },
-  { tag: t.propertyName, color: "#93c5fd" },
-  { tag: t.tagName, color: "#fca5a5" },
-  { tag: t.attributeName, color: "#fdba74" },
-  { tag: t.operator, color: "#94a3b8" },
-  { tag: t.invalid, color: "#f87171" },
-]);
-
-const warnaTerang = HighlightStyle.define([
-  { tag: t.keyword, color: "#7c3aed" },
-  { tag: t.string, color: "#15803d" },
-  { tag: t.number, color: "#c2410c" },
-  { tag: t.bool, color: "#c2410c" },
-  { tag: t.comment, color: "#94a3b8", fontStyle: "italic" },
-  { tag: t.function(t.variableName), color: "#0369a1" },
-  { tag: t.definition(t.variableName), color: "#1e293b" },
-  { tag: t.typeName, color: "#0f766e" },
-  { tag: t.className, color: "#0f766e" },
-  { tag: t.propertyName, color: "#1d4ed8" },
-  { tag: t.tagName, color: "#b91c1c" },
-  { tag: t.attributeName, color: "#c2410c" },
-  { tag: t.operator, color: "#475569" },
-  { tag: t.invalid, color: "#dc2626" },
-]);
-
-export const temaAksara = {
-  gelap: [tampilanGelap, syntaxHighlighting(warnaGelap)],
-  terang: [tampilanTerang, syntaxHighlighting(warnaTerang)],
-};
+// Mengubah id tema menjadi ekstensi CodeMirror. Tema bawaan dan tema kustom
+// memakai jalur yang sama, jadi tema buatan pengguna langsung terpakai di
+// editor tanpa menambah daftar di sini.
+export function temaDari(id) {
+  const tema = daftarTema()[id] ?? TEMA_BAWAAN.gelap;
+  return buatTemaCodeMirror(tema);
+}
 ```
 
-Catatan: nama tema (`gelap`, `terang`) dipakai sebagai kunci objek dan juga menjadi nilai atribut `data-theme` di `<html>`. Jaga keduanya tetap sama.
+Catatan: `daftarTema()` menggabungkan tema bawaan (`gelap`, `terang`, dan variannya) dengan tema kustom dari `localStorage`. Bila id tidak dikenal, editor jatuh ke tema gelap. Tema kustom memakai id `kustom-<nama>` dan tidak perlu ditambahkan ke berkas ini; lihat 5.30.
 
 ### 5.4 `src/editor/setup.js`
 
 ```js
 import { basicSetup } from "codemirror";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
+import { indentUnit } from "@codemirror/language";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
-import { temaAksara } from "../themes/aksara.js";
+import { temaDari } from "../themes/aksara.js";
 
 // Satu EditorView dipakai untuk semua tab. Setiap tab menyimpan EditorState
-// sendiri, sehingga riwayat undo terpisah. Compartment dipakai agar bahasa dan
-// tema bisa diganti tanpa membuat ulang state.
-export function buatEditor({ parent, tema, onSave, onUpdate }) {
+// sendiri, sehingga riwayat undo terpisah. Compartment dipakai agar bahasa,
+// tema, dan pengaturan tampilan bisa diganti tanpa membuat ulang state.
+//
+// Pintasan perintah tidak dipasang di sini: main.js mencocokkannya sekali di
+// tingkat window agar tetap bekerja saat fokus berada di panel lain.
+export function buatEditor({ parent, tema, pengaturan, onUpdate }) {
   const compartBahasa = new Compartment();
   const compartTema = new Compartment();
+  const compartTampilan = new Compartment();
+
+  function ekstensiTampilan({ ukuranFont, ukuranTab, bungkusBaris }) {
+    return [
+      Prec.highest(EditorState.tabSize.of(ukuranTab)),
+      Prec.high(indentUnit.of(" ".repeat(ukuranTab))),
+      EditorView.theme({
+        "&": { fontSize: `${ukuranFont}px` },
+        ".cm-content": { fontSize: "inherit" },
+        ".cm-gutters": { fontSize: "inherit" },
+      }),
+      bungkusBaris ? EditorView.lineWrapping : [],
+    ];
+  }
+
+  const tampilanAwal = pengaturan ?? {
+    ukuranFont: 14,
+    ukuranTab: 2,
+    bungkusBaris: false,
+  };
 
   const extensions = [
     basicSetup,
-    compartTema.of(temaAksara[tema]),
+    compartTema.of(temaDari(tema)),
     compartBahasa.of([]),
-    keymap.of([
-      indentWithTab,
-      {
-        key: "Mod-s",
-        preventDefault: true,
-        run: () => (onSave ? onSave() : false),
-      },
-    ]),
+    compartTampilan.of(ekstensiTampilan(tampilanAwal)),
+    keymap.of([indentWithTab]),
     EditorView.updateListener.of((update) => onUpdate && onUpdate(update)),
   ];
 
@@ -979,7 +1236,12 @@ export function buatEditor({ parent, tema, onSave, onUpdate }) {
       view.dispatch({ effects: compartBahasa.reconfigure(support) });
     },
     pasangTema(namaTema) {
-      view.dispatch({ effects: compartTema.reconfigure(temaAksara[namaTema]) });
+      view.dispatch({ effects: compartTema.reconfigure(temaDari(namaTema)) });
+    },
+    pasangTampilan(pengaturanBaru) {
+      view.dispatch({
+        effects: compartTampilan.reconfigure(ekstensiTampilan(pengaturanBaru)),
+      });
     },
   };
 }
@@ -1201,6 +1463,19 @@ import {
 import { buatPenjelajah, dukungFolder } from "./files/explorer.js";
 import { desktop, samaDesktop } from "./platform/desktop.js";
 import { mintaTeks } from "./ui/dialog.js";
+import { bacaPengaturan, simpanPengaturan, bacaShortcut, simpanShortcut } from "./settings/settings.js";
+import {
+  daftarkanPerintah,
+  hapusPerintahDenganAwalan,
+  jalankanPerintah,
+  semuaPerintah,
+  cariPerintah,
+} from "./commands/registry.js";
+import { buatPalette } from "./ui/palette.js";
+import { tampilkanPesan } from "./ui/toast.js";
+import { formatTeks } from "./format/format.js";
+import { aktifkanPlugin, pasangPlugin } from "./plugins/loader.js";
+import { bukaPratinjau, jenisPratinjau } from "./preview/preview.js";
 import { cariDiFolder, cariDiTeks } from "./search/cari.js";
 import {
   adaYangKotor,
@@ -1212,13 +1487,29 @@ import {
 } from "./tabs/model.js";
 import { buatTabBar } from "./tabs/ui.js";
 import { muatSesi, simpanSesi } from "./files/store.js";
+import {
+  daftarTema,
+  ambilTemaAktif,
+  simpanTemaAktif,
+  terapkanVariabelCSS,
+  TEMA_BAWAAN,
+  hapusTema,
+  simpanTemaKustom,
+} from "./themes/custom.js";
+import { SHORTCUT_AWAL } from "./settings/settings.js";
+import { cocokPintasan, normalisasiPintasan } from "./ui/shortcut.js";
 
 const el = {
   status: document.querySelector("#status"),
   buka: document.querySelector("#open"),
   baru: document.querySelector("#baru"),
   simpan: document.querySelector("#save"),
+  format: document.querySelector("#format"),
+  pratinjau: document.querySelector("#pratinjau"),
+  palet: document.querySelector("#palet"),
   tema: document.querySelector("#theme"),
+  pengaturan: document.querySelector("#pengaturan"),
+  plugin: document.querySelector("#plugin"),
   bahasa: document.querySelector("#bahasa"),
   tabbar: document.querySelector("#tabbar"),
   editor: document.querySelector("#editor"),
@@ -1238,23 +1529,31 @@ const el = {
 const status = buatStatus(el.status);
 const tabs = [];
 let idAktif = null;
-let temaAktif = bacaTemaAwal();
+let temaAktif = ambilTemaAktif();
+let pengaturanAktif = bacaPengaturan();
+let shortcutAktif = bacaShortcut();
 let nomorPermintaan = 0;
 let timerSimpan = null;
 
 document.documentElement.dataset.theme = temaAktif;
+terapkanVariabelCSS(daftarTema()[temaAktif]?.variabel);
+document.documentElement.style.setProperty(
+  "--ukuran-font",
+  `${pengaturanAktif.ukuranFont}px`,
+);
 isiDaftarBahasa(el.bahasa);
 
 const editor = buatEditor({
   parent: el.editor,
   tema: temaAktif,
-  onSave: () => {
-    void simpanTabAktif();
-    return true;
-  },
+  pengaturan: pengaturanAktif,
   onUpdate: saatBerubah,
 });
 const view = editor.view;
+
+const palette = buatPalette({
+  onPesan: (teks) => tampilkanPesan(teks, { galat: true }),
+});
 
 const tabbar = buatTabBar(el.tabbar, {
   onPilih: (id) => aktifkan(id),
@@ -1323,6 +1622,7 @@ function aktifkan(id) {
   }
 
   editor.pasangTema(temaAktif);
+  editor.pasangTampilan(pengaturanAktif);
   tujuan.state = view.state;
 
   status.setBerkas(tujuan.nama);
@@ -1436,7 +1736,6 @@ async function simpanTabAktif() {
       if (!handle) return true;
       await tulisHandle(handle, teks);
       tab.handle = handle;
-      // Tujuan simpan bebas (Save As), jadi jalur proyek tidak lagi berlaku.
       tab.jalur = null;
       if (handle.name && handle.name !== tab.nama) {
         tab.nama = handle.name;
@@ -1447,7 +1746,9 @@ async function simpanTabAktif() {
       unduhBerkas(teks, tab.nama);
     }
 
-    tab.docTersimpan = view.state.doc;
+    const doc = view.state.doc;
+    tab.doc = doc;
+    tab.docTersimpan = doc;
     status.setKotor(false);
     tabbar.gambar(tabs, idAktif);
     void simpanSekarang();
@@ -1497,20 +1798,867 @@ function jadwalkanSimpan() {
 
 // ---------- tema ----------
 
-function bacaTemaAwal() {
-  const tersimpan = localStorage.getItem("aksara-tema");
-  if (tersimpan === "gelap" || tersimpan === "terang") return tersimpan;
-  return matchMedia("(prefers-color-scheme: light)").matches ? "terang" : "gelap";
-}
-
-el.tema.addEventListener("click", () => {
+function toggleTema() {
   temaAktif = temaAktif === "gelap" ? "terang" : "gelap";
   document.documentElement.dataset.theme = temaAktif;
-  localStorage.setItem("aksara-tema", temaAktif);
+  terapkanVariabelCSS(daftarTema()[temaAktif]?.variabel);
+  simpanTemaAktif(temaAktif);
   editor.pasangTema(temaAktif);
   const tab = tabAktif();
   if (tab) tab.state = view.state;
-});
+}
+
+function gantiTema() {
+  const temas = daftarTema();
+  const ids = Object.keys(temas);
+  const idx = ids.indexOf(temaAktif);
+  const next = ids[(idx + 1) % ids.length];
+  temaAktif = next;
+  document.documentElement.dataset.theme = temaAktif;
+  terapkanVariabelCSS(temas[temaAktif]?.variabel);
+  simpanTemaAktif(temaAktif);
+  editor.pasangTema(temaAktif);
+  const tab = tabAktif();
+  if (tab) tab.state = view.state;
+}
+
+function bukaDialogTema() {
+  const temas = daftarTema();
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-aksara tema-aksara";
+  dialog.style.minWidth = "32rem";
+
+  const form = document.createElement("form");
+  form.method = "dialog";
+
+  const judul = document.createElement("h2");
+  judul.textContent = "Tema editor";
+
+  const daftar = document.createElement("div");
+  daftar.style.display = "flex";
+  daftar.style.flexDirection = "column";
+  daftar.style.gap = "0.5rem";
+  daftar.style.maxHeight = "40vh";
+  daftar.style.overflow = "auto";
+
+  for (const [id, tema] of Object.entries(temas)) {
+    const item = document.createElement("label");
+    item.style.display = "flex";
+    item.style.alignItems = "center";
+    item.style.gap = "0.75rem";
+    item.style.padding = "0.5rem";
+    item.style.borderRadius = "0.375rem";
+    item.style.border = `1px solid ${id === temaAktif ? "var(--aksen)" : "var(--garis)"}`;
+    item.style.background = id === temaAktif ? "rgba(56, 189, 248, 0.1)" : "transparent";
+    item.style.cursor = "pointer";
+
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "tema";
+    radio.value = id;
+    radio.checked = id === temaAktif;
+    radio.style.accentColor = "var(--aksen)";
+
+    const info = document.createElement("div");
+    info.style.flex = "1";
+
+    const nama = document.createElement("div");
+    nama.textContent = tema.nama;
+    nama.style.fontWeight = "600";
+
+    const preview = document.createElement("div");
+    preview.style.display = "flex";
+    preview.style.gap = "0.25rem";
+    preview.style.marginTop = "0.25rem";
+    for (const [kunci, nilai] of Object.entries(tema.variabel)) {
+      if (kunci.startsWith("--bg") || kunci.startsWith("--editor-bg") || kunci === "--aksen") {
+        const swatch = document.createElement("span");
+        swatch.style.width = "1rem";
+        swatch.style.height = "1rem";
+        swatch.style.borderRadius = "0.25rem";
+        swatch.style.background = nilai;
+        swatch.style.border = "1px solid var(--garis)";
+        preview.append(swatch);
+      }
+    }
+
+    const aksi = document.createElement("div");
+    aksi.style.display = "flex";
+    aksi.style.gap = "0.25rem";
+
+    if (!TEMA_BAWAAN[id]) {
+      const hapus = document.createElement("button");
+      hapus.type = "button";
+      hapus.textContent = "Hapus";
+      hapus.style.padding = "0.2rem 0.5rem";
+      hapus.style.fontSize = "0.75rem";
+      hapus.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (confirm(`Hapus tema "${tema.nama}"?`)) {
+          if (hapusTema(id)) {
+            if (id === temaAktif) {
+              gantiTema();
+            }
+            dialog.close();
+            bukaDialogTema();
+          }
+        }
+      });
+      aksi.append(hapus);
+    }
+
+    item.append(radio, info, aksi);
+    info.append(nama, preview);
+    daftar.append(item);
+  }
+
+  const tambah = document.createElement("button");
+  tambah.type = "button";
+  tambah.textContent = "+ Buat tema baru";
+  tambah.style.marginTop = "0.5rem";
+  tambah.style.padding = "0.4rem 0.75rem";
+  tambah.addEventListener("click", () => {
+    dialog.close();
+    bukaDialogBuatTema();
+  });
+
+  const catatan = document.createElement("p");
+  catatan.style.fontSize = "0.72rem";
+  catatan.style.color = "var(--editor-gutter)";
+  catatan.style.marginTop = "0.75rem";
+  catatan.textContent = "Tema disimpan di perangkat ini. Pilih tema untuk menerapkannya langsung.";
+
+  const aksi = document.createElement("div");
+  aksi.className = "dialog-aksi";
+
+  const tutup = document.createElement("button");
+  tutup.type = "button";
+  tutup.textContent = "Tutup";
+  tutup.addEventListener("click", () => dialog.close());
+
+  aksi.append(tutup);
+  form.append(judul, daftar, tambah, catatan, aksi);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const pilih = form.querySelector('input[name="tema"]:checked');
+    if (pilih && pilih.value !== temaAktif) {
+      temaAktif = pilih.value;
+      document.documentElement.dataset.theme = temaAktif;
+      terapkanVariabelCSS(temas[temaAktif].variabel);
+      simpanTemaAktif(temaAktif);
+      editor.pasangTema(temaAktif);
+      const tab = tabAktif();
+      if (tab) tab.state = view.state;
+    }
+    dialog.close();
+  });
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+}
+
+function bukaDialogBuatTema() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-aksara tema-aksara tema-buat-aksara";
+  dialog.style.minWidth = "32rem";
+
+  const form = document.createElement("form");
+  form.method = "dialog";
+
+  const judul = document.createElement("h2");
+  judul.textContent = "Buat tema kustom";
+
+  const fields = [
+    { id: "nama", label: "Nama tema", type: "text", placeholder: "Tema saya" },
+    { id: "bg", label: "Background (--bg)", type: "color", value: "#0f172a" },
+    { id: "teks", label: "Teks (--teks)", type: "color", value: "#e2e8f0" },
+    { id: "panel", label: "Panel (--bg-panel)", type: "color", value: "#111c33" },
+    { id: "tab", label: "Tab (--bg-tab)", type: "color", value: "#0b1424" },
+    { id: "garis", label: "Garis (--garis)", type: "color", value: "#1e293b" },
+    { id: "aksen", label: "Aksen (--aksen)", type: "color", value: "#38bdf8" },
+    { id: "editorBg", label: "Editor BG (--editor-bg)", type: "color", value: "#0f172a" },
+    { id: "editorFg", label: "Editor FG (--editor-fg)", type: "color", value: "#e2e8f0" },
+    { id: "caret", label: "Kursor (--editor-caret)", type: "color", value: "#38bdf8" },
+    { id: "selection", label: "Seleksi (--editor-selection)", type: "color", value: "#1e3a5f" },
+    { id: "gutter", label: "Gutter (--editor-gutter)", type: "color", value: "#64748b" },
+    { id: "activeLine", label: "Baris aktif (--editor-active-line)", type: "color", value: "#16233b" },
+    { id: "match", label: "Pencocokan (--editor-match)", type: "color", value: "#3b2f16" },
+  ];
+
+  const inputs = {};
+  for (const field of fields) {
+    const baris = document.createElement("label");
+    baris.className = "baris-pengaturan";
+    baris.style.flexDirection = "row";
+    baris.style.alignItems = "center";
+
+    const label = document.createElement("span");
+    label.textContent = field.label;
+    label.style.minWidth = "14rem";
+
+    const input = document.createElement("input");
+    input.type = field.type;
+    input.id = field.id;
+    input.name = field.id;
+    if (field.value) input.value = field.value;
+    if (field.placeholder) input.placeholder = field.placeholder;
+    input.style.width = "8rem";
+
+    baris.append(label, input);
+    form.append(baris);
+    inputs[field.id] = input;
+  }
+
+  const highlightFields = [
+    { id: "hlKeyword", label: "Keyword", value: "#c084fc" },
+    { id: "hlString", label: "String", value: "#86efac" },
+    { id: "hlNumber", label: "Number", value: "#fdba74" },
+    { id: "hlBool", label: "Boolean", value: "#fdba74" },
+    { id: "hlComment", label: "Comment", value: "#64748b" },
+    { id: "hlFunction", label: "Function", value: "#7dd3fc" },
+    { id: "hlDefinition", label: "Definition", value: "#e2e8f0" },
+    { id: "hlType", label: "Type", value: "#5eead4" },
+    { id: "hlClass", label: "Class", value: "#5eead4" },
+    { id: "hlProperty", label: "Property", value: "#93c5fd" },
+    { id: "hlTag", label: "Tag", value: "#fca5a5" },
+    { id: "hlAttr", label: "Attribute", value: "#fdba74" },
+    { id: "hlOperator", label: "Operator", value: "#94a3b8" },
+    { id: "hlInvalid", label: "Invalid", value: "#f87171" },
+  ];
+
+  const highlightTitle = document.createElement("h3");
+  highlightTitle.textContent = "Penyorotan sintaks";
+  highlightTitle.style.margin = "1rem 0 0.5rem";
+  highlightTitle.style.fontSize = "0.85rem";
+  form.append(highlightTitle);
+
+  for (const field of highlightFields) {
+    const baris = document.createElement("label");
+    baris.className = "baris-pengaturan";
+    baris.style.flexDirection = "row";
+    baris.style.alignItems = "center";
+
+    const label = document.createElement("span");
+    label.textContent = field.label;
+    label.style.minWidth = "14rem";
+
+    const input = document.createElement("input");
+    input.type = "color";
+    input.id = field.id;
+    input.name = field.id;
+    input.value = field.value;
+    input.style.width = "8rem";
+
+    baris.append(label, input);
+    form.append(baris);
+    inputs[field.id] = input;
+  }
+
+  const aksi = document.createElement("div");
+  aksi.className = "dialog-aksi";
+
+  const batal = document.createElement("button");
+  batal.type = "button";
+  batal.textContent = "Batal";
+  batal.addEventListener("click", () => dialog.close());
+
+  const simpan = document.createElement("button");
+  simpan.type = "submit";
+  simpan.className = "utama";
+  simpan.textContent = "Simpan";
+
+  aksi.append(batal, simpan);
+  form.append(aksi);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const nama = inputs.nama.value.trim() || "Tema kustom";
+    const id = "kustom-" + nama.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+    const variabel = {
+      "--bg": inputs.bg.value,
+      "--teks": inputs.teks.value,
+      "--bg-panel": inputs.panel.value,
+      "--bg-tab": inputs.tab.value,
+      "--garis": inputs.garis.value,
+      "--aksen": inputs.aksen.value,
+      "--editor-bg": inputs.editorBg.value,
+      "--editor-fg": inputs.editorFg.value,
+      "--editor-caret": inputs.caret.value,
+      "--editor-selection": inputs.selection.value,
+      "--editor-gutter": inputs.gutter.value,
+      "--editor-active-line": inputs.activeLine.value,
+      "--editor-match": inputs.match.value,
+    };
+
+    const highlight = {
+      keyword: inputs.hlKeyword.value,
+      string: inputs.hlString.value,
+      number: inputs.hlNumber.value,
+      bool: inputs.hlBool.value,
+      comment: inputs.hlComment.value,
+      function: inputs.hlFunction.value,
+      definition: inputs.hlDefinition.value,
+      typeName: inputs.hlType.value,
+      className: inputs.hlClass.value,
+      propertyName: inputs.hlProperty.value,
+      tagName: inputs.hlTag.value,
+      attributeName: inputs.hlAttr.value,
+      operator: inputs.hlOperator.value,
+      invalid: inputs.hlInvalid.value,
+    };
+
+    simpanTemaKustom(id, { nama, variabel, highlight });
+
+    temaAktif = id;
+    document.documentElement.dataset.theme = temaAktif;
+    terapkanVariabelCSS(variabel);
+    simpanTemaAktif(temaAktif);
+
+    editor.pasangTema(temaAktif);
+    const tab = tabAktif();
+    if (tab) tab.state = view.state;
+
+    dialog.close();
+    tampilkanPesan(`Tema "${nama}" dibuat dan diterapkan.`);
+  });
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+  inputs.nama.focus();
+}
+
+el.tema.addEventListener("click", toggleTema);
+
+// ---------- pengaturan tampilan ----------
+
+function terapkanPengaturan(baru) {
+  pengaturanAktif = simpanPengaturan(baru);
+  document.documentElement.style.setProperty(
+    "--ukuran-font",
+    `${pengaturanAktif.ukuranFont}px`,
+  );
+  editor.pasangTampilan(pengaturanAktif);
+  const tab = tabAktif();
+  if (tab) tab.state = view.state;
+}
+
+function terapkanShortcut(baru) {
+  shortcutAktif = simpanShortcut(baru);
+  // Update command palette shortcuts display
+  for (const [id, kunci] of Object.entries(shortcutAktif)) {
+    const cmd = cariPerintah(id);
+    if (cmd) {
+      cmd.pintasan = kunci;
+    }
+  }
+}
+
+function bukaDialogPengaturan() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-aksara pengaturan-aksara";
+  dialog.style.minWidth = "36rem";
+
+  const form = document.createElement("form");
+  form.method = "dialog";
+
+  const tabsContainer = document.createElement("div");
+  tabsContainer.style.display = "flex";
+  tabsContainer.style.borderBottom = "1px solid var(--garis)";
+  tabsContainer.style.marginBottom = "1rem";
+
+  const panels = document.createElement("div");
+
+  const tabButtons = [
+    { id: "editor", label: "Editor" },
+    { id: "shortcut", label: "Shortcut" },
+    { id: "tema", label: "Tema" },
+  ];
+
+  const panelContents = {};
+
+  for (const tb of tabButtons) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = tb.label;
+    btn.style.padding = "0.5rem 1rem";
+    btn.style.border = "none";
+    btn.style.background = "transparent";
+    btn.style.color = "var(--teks)";
+    btn.style.cursor = "pointer";
+    btn.style.borderBottom = "2px solid transparent";
+    btn.style.marginBottom = "-1px";
+    btn.dataset.tab = tb.id;
+
+    const panel = document.createElement("div");
+    panel.dataset.tab = tb.id;
+    panel.style.display = "none";
+    panel.style.flexDirection = "column";
+    panel.style.gap = "0.75rem";
+
+    tabsContainer.append(btn);
+    panels.append(panel);
+    panelContents[tb.id] = panel;
+
+    btn.addEventListener("click", () => {
+      for (const b of tabsContainer.querySelectorAll("button")) {
+        b.style.borderBottomColor = "transparent";
+        b.style.fontWeight = "400";
+      }
+      btn.style.borderBottomColor = "var(--aksen)";
+      btn.style.fontWeight = "600";
+      for (const p of panels.querySelectorAll("[data-tab]")) {
+        p.style.display = "none";
+      }
+      panel.style.display = "flex";
+    });
+  }
+
+  // Activate first tab
+  tabsContainer.querySelector("button").click();
+
+  // --- Editor panel ---
+  const editorPanel = panelContents.editor;
+  const barisFont = document.createElement("label");
+  barisFont.className = "baris-pengaturan";
+  const labelFont = document.createElement("span");
+  labelFont.textContent = "Ukuran font (px)";
+  const inputFont = document.createElement("input");
+  inputFont.type = "number";
+  inputFont.name = "ukuranFont";
+  inputFont.min = "10";
+  inputFont.max = "24";
+  inputFont.step = "1";
+  inputFont.value = String(pengaturanAktif.ukuranFont);
+  barisFont.append(labelFont, inputFont);
+
+  const barisTab = document.createElement("label");
+  barisTab.className = "baris-pengaturan";
+  const labelTab = document.createElement("span");
+  labelTab.textContent = "Lebar tab (spasi)";
+  const inputTab = document.createElement("input");
+  inputTab.type = "number";
+  inputTab.name = "ukuranTab";
+  inputTab.min = "1";
+  inputTab.max = "8";
+  inputTab.step = "1";
+  inputTab.value = String(pengaturanAktif.ukuranTab);
+  barisTab.append(labelTab, inputTab);
+
+  const barisBungkus = document.createElement("label");
+  barisBungkus.className = "baris-pengaturan baris-centang";
+  const inputBungkus = document.createElement("input");
+  inputBungkus.type = "checkbox";
+  inputBungkus.name = "bungkusBaris";
+  inputBungkus.checked = Boolean(pengaturanAktif.bungkusBaris);
+  const labelBungkus = document.createElement("span");
+  labelBungkus.textContent = "Bungkus baris panjang (word wrap)";
+  barisBungkus.append(inputBungkus, labelBungkus);
+
+  editorPanel.append(barisFont, barisTab, barisBungkus);
+
+  // --- Shortcut panel ---
+  const shortcutPanel = panelContents.shortcut;
+  const daftarPerintah = semuaPerintah();
+
+  const shortcutInputs = {};
+
+  for (const cmd of daftarPerintah) {
+    const baris = document.createElement("label");
+    baris.className = "baris-pengaturan";
+    baris.style.flexDirection = "row";
+    baris.style.alignItems = "center";
+    baris.style.gap = "1rem";
+
+    const label = document.createElement("span");
+    label.textContent = cmd.label;
+    label.style.minWidth = "16rem";
+    label.style.fontSize = "0.85rem";
+
+    const keterangan = document.createElement("span");
+    keterangan.textContent = cmd.keterangan || "";
+    keterangan.style.fontSize = "0.72rem";
+    keterangan.style.color = "var(--editor-gutter)";
+    keterangan.style.flex = "1";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.name = cmd.id;
+    input.value = shortcutAktif[cmd.id] || "";
+    input.placeholder = "cth: Ctrl+Shift+P";
+    input.style.width = "14rem";
+    input.style.fontFamily = "monospace";
+    input.style.fontSize = "0.8rem";
+
+    shortcutInputs[cmd.id] = input;
+
+    baris.append(label, keterangan, input);
+    shortcutPanel.append(baris);
+  }
+
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.textContent = "Reset ke default";
+  resetBtn.style.marginTop = "0.5rem";
+  resetBtn.style.padding = "0.3rem 0.75rem";
+  resetBtn.addEventListener("click", () => {
+    for (const [id, val] of Object.entries(SHORTCUT_AWAL)) {
+      if (shortcutInputs[id]) shortcutInputs[id].value = val;
+    }
+  });
+  const pesanShortcut = document.createElement("p");
+  pesanShortcut.className = "catatan-pengaturan";
+  pesanShortcut.style.color = "#f87171";
+  pesanShortcut.style.minHeight = "1rem";
+
+  shortcutPanel.append(resetBtn, pesanShortcut);
+
+  // --- Tema panel ---
+  const temaPanel = panelContents.tema;
+  const temaBtn = document.createElement("button");
+  temaBtn.type = "button";
+  temaBtn.textContent = "Kelola tema";
+  temaBtn.className = "sekunder";
+  temaBtn.style.width = "fit-content";
+  temaBtn.addEventListener("click", () => {
+    dialog.close();
+    bukaDialogTema();
+  });
+  temaPanel.append(temaBtn);
+
+  const catatan = document.createElement("p");
+  catatan.className = "catatan-pengaturan";
+  catatan.textContent = "Pengaturan disimpan di perangkat ini dan langsung berlaku.";
+
+  const aksi = document.createElement("div");
+  aksi.className = "dialog-aksi";
+
+  const batal = document.createElement("button");
+  batal.type = "button";
+  batal.textContent = "Batal";
+  batal.addEventListener("click", () => dialog.close());
+
+  const simpan = document.createElement("button");
+  simpan.type = "submit";
+  simpan.className = "utama";
+  simpan.id = "pengaturan-simpan";
+  simpan.textContent = "Simpan";
+
+  aksi.append(batal, simpan);
+  form.append(tabsContainer, panels, catatan, aksi);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    terapkanPengaturan({
+      ukuranFont: inputFont.value,
+      ukuranTab: inputTab.value,
+      bungkusBaris: inputBungkus.checked,
+    });
+
+    const shortcutBaru = {};
+    for (const [id, input] of Object.entries(shortcutInputs)) {
+      const mentah = input.value.trim();
+      if (!mentah) continue;
+      const baku = normalisasiPintasan(mentah);
+      if (!baku) {
+        pesanShortcut.textContent = `Pintasan "${mentah}" tidak dikenal. Contoh: Ctrl+Shift+P.`;
+        input.focus();
+        return;
+      }
+      shortcutBaru[id] = baku;
+    }
+    terapkanShortcut(shortcutBaru);
+
+    tampilkanPesan("Pengaturan disimpan.");
+    dialog.close();
+  });
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+  inputFont.focus();
+  inputFont.select();
+}
+
+// ---------- format ----------
+
+async function formatTabAktif() {
+  const tab = tabAktif();
+  if (!tab) return;
+
+  const teks = view.state.doc.toString();
+
+  try {
+    const hasil = await formatTeks({
+      teks,
+      nama: tab.nama,
+      bahasa: tab.labelBahasa,
+      ukuranTab: pengaturanAktif.ukuranTab,
+    });
+
+    if (hasil.teks === teks) {
+      tampilkanPesan("Dokumen sudah rapi.");
+      return;
+    }
+
+    const posisi = Math.min(view.state.selection.main.head, hasil.teks.length);
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: hasil.teks },
+      selection: { anchor: posisi },
+    });
+    tampilkanPesan(`Diformat dengan Prettier (${hasil.parser}).`);
+  } catch (galat) {
+    const pesan = String(galat?.message ?? galat).split("\n")[0];
+    tampilkanPesan(`Format gagal: ${pesan}`, { galat: true, lama: 6000 });
+  }
+}
+
+// ---------- pratinjau ----------
+
+async function pratinjauTabAktif() {
+  const tab = tabAktif();
+  if (!tab) return;
+
+  if (!jenisPratinjau(tab.nama, tab.labelBahasa)) {
+    tampilkanPesan("Pratinjau hanya tersedia untuk Markdown dan HTML.", { galat: true });
+    return;
+  }
+
+  await bukaPratinjau({
+    nama: tab.nama,
+    bahasa: tab.labelBahasa,
+    teks: view.state.doc.toString(),
+    onPesan: (teks) => tampilkanPesan(teks, { galat: true }),
+  });
+}
+
+// ---------- plugin ----------
+
+const KUNCI_PLUGIN = "aksara-plugin-terpasang";
+
+function bacaPluginTerpasang() {
+  try {
+    const mentah = localStorage.getItem(KUNCI_PLUGIN);
+    const data = mentah ? JSON.parse(mentah) : [];
+    if (!Array.isArray(data)) return [];
+    // Entri lama hanya menyimpan blob URL yang sudah tidak berlaku; entri baru
+    // menyimpan teks sumber. Abaikan yang tidak punya sumber.
+    return data.filter(
+      (info) =>
+        info &&
+        typeof info.id === "string" &&
+        typeof info.nama === "string" &&
+        typeof info.sumber === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function simpanPluginTerpasang(daftar) {
+  try {
+    localStorage.setItem(KUNCI_PLUGIN, JSON.stringify(daftar));
+    return true;
+  } catch {
+    // localStorage penuh atau diblokir. Plugin tetap aktif untuk sesi ini.
+    return false;
+  }
+}
+
+async function muatPluginTerpasang() {
+  let gagal = 0;
+  for (const info of bacaPluginTerpasang()) {
+    try {
+      await aktifkanPlugin({
+        sumber: info.sumber,
+        nama: info.nama,
+        view,
+        awalan: info.id,
+        pesan: (teks) => tampilkanPesan(teks),
+      });
+    } catch (galat) {
+      gagal += 1;
+      console.warn(`Gagal memuat plugin "${info.nama}":`, galat);
+    }
+  }
+  if (gagal) {
+    tampilkanPesan(
+      `${gagal} plugin tersimpan gagal dimuat. Periksa konsol atau hapus plugin itu.`,
+      { galat: true, lama: 6000 },
+    );
+  }
+}
+
+function bukaDialogPlugin() {
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-aksara plugin-aksara";
+  dialog.style.minWidth = "36rem";
+
+  const form = document.createElement("form");
+  form.method = "dialog";
+
+  const judul = document.createElement("h2");
+  judul.textContent = "Kelola plugin";
+
+  const peringatan = document.createElement("div");
+  peringatan.className = "plugin-peringatan";
+  const tebal = document.createElement("strong");
+  tebal.textContent = "Peringatan: ";
+  peringatan.append(
+    tebal,
+    document.createTextNode(
+      "Plugin berjalan di halaman ini dengan akses penuh ke editor, DOM, localStorage, dan jaringan. Plugin yang tersimpan juga dimuat otomatis setiap halaman dibuka. Pasang hanya plugin yang kamu tulis atau sudah kamu baca seluruhnya.",
+    ),
+  );
+
+  // Daftar plugin terpasang
+  const daftarEl = document.createElement("div");
+  daftarEl.style.marginTop = "1rem";
+  daftarEl.style.maxHeight = "30vh";
+  daftarEl.style.overflow = "auto";
+  daftarEl.style.border = "1px solid var(--garis)";
+  daftarEl.style.borderRadius = "0.375rem";
+
+  function renderDaftarPlugin() {
+    const terpasang = bacaPluginTerpasang();
+    daftarEl.replaceChildren();
+
+    if (!terpasang.length) {
+      const kosong = document.createElement("p");
+      kosong.style.padding = "1rem";
+      kosong.style.color = "var(--editor-gutter)";
+      kosong.style.margin = 0;
+      kosong.textContent = "Belum ada plugin terpasang.";
+      daftarEl.append(kosong);
+      return;
+    }
+
+    for (const info of terpasang) {
+      const item = document.createElement("div");
+      item.style.display = "flex";
+      item.style.alignItems = "center";
+      item.style.justifyContent = "space-between";
+      item.style.padding = "0.5rem 0.75rem";
+      item.style.borderBottom = "1px solid var(--garis)";
+
+      const infoDiv = document.createElement("div");
+      const nama = document.createElement("strong");
+      nama.textContent = info.nama;
+      const ukuran = document.createElement("span");
+      ukuran.style.fontSize = "0.72rem";
+      ukuran.style.color = "var(--editor-gutter)";
+      ukuran.style.marginLeft = "0.5rem";
+      ukuran.textContent = `tersimpan · ${Math.max(1, Math.round(info.sumber.length / 1024))} KB`;
+      infoDiv.append(nama, ukuran);
+
+      const hapus = document.createElement("button");
+      hapus.type = "button";
+      hapus.textContent = "Hapus";
+      hapus.style.padding = "0.2rem 0.5rem";
+      hapus.style.fontSize = "0.75rem";
+      hapus.addEventListener("click", () => {
+        if (confirm(`Hapus plugin "${info.nama}"?`)) {
+          hapusPerintahDenganAwalan(`${info.id}-`);
+          const baru = terpasang.filter((p) => p.id !== info.id);
+          simpanPluginTerpasang(baru);
+          renderDaftarPlugin();
+          tampilkanPesan(`Plugin "${info.nama}" dihapus.`);
+        }
+      });
+
+      item.append(infoDiv, hapus);
+      daftarEl.append(item);
+    }
+  }
+
+  renderDaftarPlugin();
+
+  // Form pasang plugin baru
+  const input = document.createElement("input");
+  input.type = "file";
+  input.id = "plugin-berkas";
+  input.accept = ".js,text/javascript";
+  input.style.marginTop = "1rem";
+  input.style.width = "100%";
+
+  const pesanEl = document.createElement("p");
+  pesanEl.className = "plugin-pesan";
+
+  const aksi = document.createElement("div");
+  aksi.className = "dialog-aksi";
+
+  const batal = document.createElement("button");
+  batal.type = "button";
+  batal.textContent = "Tutup";
+  batal.addEventListener("click", () => dialog.close());
+
+  const tombolPasang = document.createElement("button");
+  tombolPasang.type = "submit";
+  tombolPasang.className = "utama";
+  tombolPasang.textContent = "Pasang";
+
+  aksi.append(batal, tombolPasang);
+  form.append(judul, peringatan, daftarEl, input, pesanEl, aksi);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const berkas = input.files?.[0];
+    if (!berkas) {
+      pesanEl.textContent = "Pilih berkas plugin .js dulu.";
+      return;
+    }
+
+    tombolPasang.disabled = true;
+    pesanEl.textContent = "Memuat plugin…";
+
+    try {
+      const id = `plugin-${Date.now()}`;
+      const hasil = await pasangPlugin({
+        berkas,
+        view,
+        pesan: (teks) => tampilkanPesan(teks),
+        awalan: id,
+      });
+
+      // Ganti plugin dengan nama yang sama agar pemasangan ulang tidak
+      // menumpuk perintah dan entri tersimpan.
+      const terpasang = bacaPluginTerpasang();
+      const lama = terpasang.find((info) => info.nama === hasil.nama);
+      if (lama) hapusPerintahDenganAwalan(`${lama.id}-`);
+
+      const tanpaLama = terpasang.filter((info) => info.nama !== hasil.nama);
+      tanpaLama.push({
+        id,
+        nama: hasil.nama,
+        sumber: hasil.sumber,
+        waktu: Date.now(),
+      });
+      const tersimpan = simpanPluginTerpasang(tanpaLama);
+
+      dialog.close();
+      tampilkanPesan(
+        tersimpan
+          ? `Plugin "${hasil.nama}" dipasang dengan ${hasil.jumlahPerintah} perintah dan akan dimuat otomatis.`
+          : `Plugin "${hasil.nama}" aktif, tetapi gagal disimpan dan akan hilang saat halaman dimuat ulang.`,
+        { galat: !tersimpan, lama: 6000 },
+      );
+    } catch (galat) {
+      tombolPasang.disabled = false;
+      pesanEl.textContent = `Gagal memasang: ${galat?.message ?? galat}`;
+    }
+  });
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+}
 
 // ---------- interaksi dasar ----------
 
@@ -1533,6 +2681,54 @@ el.bahasa.addEventListener("change", async () => {
   await terapkanBahasa(tab);
   void simpanSekarang();
 });
+
+el.format.addEventListener("click", () => void formatTabAktif());
+el.pratinjau.addEventListener("click", () => void pratinjauTabAktif());
+el.palet.addEventListener("click", () => palette.buka());
+el.pengaturan.addEventListener("click", () => bukaDialogPengaturan());
+el.plugin.addEventListener("click", () => bukaDialogPlugin());
+
+function adaDialogTerbuka() {
+  return Boolean(document.querySelector("dialog[open]"));
+}
+
+// Pintasan global. Fase capture dipakai supaya tidak tertelan fokus editor
+// atau menu bawaan browser. Semua pintasan yang bisa diubah dibaca dari
+// shortcutAktif, jadi tidak ada daftar tombol kedua yang harus disamakan.
+function jalankanPintasan(e) {
+  const cocok = Object.entries(shortcutAktif).find(([, kunci]) =>
+    cocokPintasan(e, kunci),
+  );
+  if (!cocok) return false;
+
+  const [id] = cocok;
+
+  // Palette boleh ditutup dengan pintasannya sendiri meski sedang terbuka.
+  if (id === "palet.buka") {
+    e.preventDefault();
+    if (palette.terbuka) palette.tutup();
+    else if (!adaDialogTerbuka()) palette.buka();
+    return true;
+  }
+
+  // Dialog lain menahan pintasan agar input di dalamnya tidak memicu aksi.
+  if (adaDialogTerbuka()) return false;
+
+  e.preventDefault();
+  void Promise.resolve(jalankanPerintah(id)).catch((galat) => {
+    tampilkanPesan(`Perintah gagal: ${galat?.message ?? galat}`, { galat: true });
+  });
+  return true;
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.isComposing || e.repeat) return;
+    jalankanPintasan(e);
+  },
+  true,
+);
 
 window.addEventListener("beforeunload", (e) => {
   if (adaYangKotor(tabs)) {
@@ -1702,9 +2898,96 @@ async function lompatKe(m) {
   view.focus();
 }
 
+// ---------- registry perintah ----------
+
+daftarkanPerintah({
+  id: "palet.buka",
+  label: "Command palette",
+  pintasan: "Ctrl+Shift+P",
+  jalan: () => palette.buka(),
+});
+daftarkanPerintah({
+  id: "tab.baru",
+  label: "Tab baru",
+  jalan: () => buatTabKosong(),
+});
+daftarkanPerintah({
+  id: "tab.simpan",
+  label: "Simpan tab aktif",
+  pintasan: "Ctrl+S",
+  jalan: () => simpanTabAktif(),
+});
+daftarkanPerintah({
+  id: "tab.tutup",
+  label: "Tutup tab aktif",
+  jalan: () => {
+    if (idAktif) tutupTab(idAktif);
+  },
+});
+daftarkanPerintah({
+  id: "berkas.format",
+  label: "Format dokumen",
+  pintasan: "Shift+Alt+F",
+  jalan: () => formatTabAktif(),
+});
+daftarkanPerintah({
+  id: "berkas.pratinjau",
+  label: "Pratinjau Markdown/HTML",
+  pintasan: "Ctrl+Shift+V",
+  jalan: () => pratinjauTabAktif(),
+});
+daftarkanPerintah({
+  id: "tampilan.tema",
+  label: "Ganti tema (gelap/terang)",
+  pintasan: "Ctrl+T",
+  jalan: () => toggleTema(),
+});
+daftarkanPerintah({
+  id: "tampilan.tema-dialog",
+  label: "Kelola tema…",
+  jalan: () => bukaDialogTema(),
+});
+daftarkanPerintah({
+  id: "tampilan.pengaturan",
+  label: "Buka pengaturan editor",
+  pintasan: "Ctrl+,",
+  jalan: () => bukaDialogPengaturan(),
+});
+daftarkanPerintah({
+  id: "proyek.folder",
+  label: "Buka folder proyek",
+  jalan: async () => {
+    if (!dukungFolder) {
+      throw new Error("Folder hanya tersedia di Chromium atau aplikasi desktop.");
+    }
+    await penjelajah.pilihFolder();
+    el.pesanFolder.textContent = "";
+  },
+});
+daftarkanPerintah({
+  id: "proyek.cari",
+  label: "Fokus pencarian proyek",
+  jalan: () => el.kataCari.focus(),
+});
+daftarkanPerintah({
+  id: "plugin.pasang",
+  label: "Pasang plugin…",
+  jalan: () => bukaDialogPlugin(),
+});
+
+// Tampilkan pintasan yang tersimpan (mungkin sudah diubah pengguna) di
+// command palette sejak halaman pertama dimuat.
+for (const [id, kunci] of Object.entries(shortcutAktif)) {
+  const perintah = cariPerintah(id);
+  if (perintah) perintah.pintasan = kunci;
+}
+
 // ---------- mulai ----------
 
 async function mulai() {
+  // Muat plugin terpasang sebelum pulihkan sesi
+  await muatPluginTerpasang();
+
   let data = null;
   try {
     data = await muatSesi();
@@ -2284,7 +3567,7 @@ export async function cariDiFolder(
 }
 ```
 
-### 5.16 `desktop/main.js`
+### 5.15 `desktop/main.js`
 
 Proses utama Electron. Tugasnya: menyajikan hasil build lewat protokol `app://` (bukan `file://`, agar origin stabil untuk IndexedDB), membuka jendela dengan sandbox, dan menangani operasi berkas lewat IPC. Setiap operasi memeriksa daftar izin yang hanya diisi saat pengguna memilih folder atau lokasi simpan. Daftar itu disimpan di `userData/izin.json`.
 
@@ -2308,6 +3591,12 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true },
   },
 ]);
+
+// Uji asap memakai profil sementara agar tidak mengubah sesi dan pengaturan
+// pengguna sungguhan di mesin yang sama.
+if (process.argv.includes("--smoke")) {
+  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "aksara-smoke-")));
+}
 
 // Hanya jalur yang pernah dipilih pengguna yang boleh diakses renderer.
 const izin = new Set();
@@ -2489,6 +3778,144 @@ function daftarIpc() {
   });
 }
 
+async function ujiLevel3(jendela) {
+  const sumberPlugin = `export default {
+  nama: "Uji Level 3",
+  activate(api) {
+    api.addCommand("Sisipkan Penanda", () => api.insert("PENANDA"));
+  },
+};`;
+
+  const hasil = await jendela.webContents.executeJavaScript(
+    `(async () => {
+      const tunggu = (ms) => new Promise((selesai) => setTimeout(selesai, ms));
+
+      async function sampai(cek, batas, label) {
+        const mulai = Date.now();
+        while (Date.now() - mulai < batas) {
+          try {
+            if (cek()) return;
+          } catch {
+            // elemen belum ada
+          }
+          await tunggu(50);
+        }
+        throw new Error("Waktu habis menunggu " + label);
+      }
+
+      function berkasBaru(nama, isi) {
+        const berkas = new File([isi], nama, { type: "text/plain" });
+        const dt = new DataTransfer();
+        dt.items.add(berkas);
+        const input = document.querySelector("#open");
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      // Command palette dan perintah bawaan.
+      document.querySelector("#palet").click();
+      const palet = document.querySelector(".palet");
+      await sampai(() => palet?.open, 3000, "palette");
+      const cari = palet.querySelector(".palet-input");
+      cari.value = "tab baru";
+      cari.dispatchEvent(new Event("input", { bubbles: true }));
+      const item = palet.querySelector(".palet-item");
+      if (!item?.textContent.includes("Tab baru")) throw new Error("Perintah Tab baru tidak ada");
+      const sebelum = document.querySelectorAll(".tab").length;
+      item.click();
+      await sampai(() => document.querySelectorAll(".tab").length === sebelum + 1, 3000, "tab baru");
+
+      // Format dengan Prettier (memuat chunk dinamis lewat app://).
+      berkasBaru("uji.js", "const x={a:1,b:2};");
+      await sampai(
+        () => document.querySelector(".tab.aktif .tab-nama")?.textContent === "uji.js",
+        3000,
+        "tab uji.js",
+      );
+      document.querySelector("#format").click();
+      await sampai(
+        () => document.querySelector(".cm-content")?.textContent.includes("const x = { a: 1, b: 2 };"),
+        15000,
+        "format Prettier",
+      );
+
+      // Plugin dari blob URL dan perintahnya lewat palette.
+      document.querySelector("#plugin").click();
+      const dialogPlugin = document.querySelector(".plugin-aksara");
+      await sampai(() => dialogPlugin?.open, 3000, "dialog plugin");
+      const isiPlugin = ${JSON.stringify(sumberPlugin)};
+      const berkasPlugin = new File([isiPlugin], "uji-plugin.js", { type: "text/javascript" });
+      const dtPlugin = new DataTransfer();
+      dtPlugin.items.add(berkasPlugin);
+      const inputPlugin = document.querySelector("#plugin-berkas");
+      inputPlugin.files = dtPlugin.files;
+      dialogPlugin.querySelector("button.utama").click();
+      await sampai(() => !document.querySelector(".plugin-aksara"), 5000, "plugin terpasang");
+
+      document.querySelector("#palet").click();
+      await sampai(() => palet.open, 3000, "palette plugin");
+      cari.value = "penanda";
+      cari.dispatchEvent(new Event("input", { bubbles: true }));
+      const itemPlugin = palet.querySelector(".palet-item");
+      if (!itemPlugin?.textContent.includes("Sisipkan Penanda")) {
+        throw new Error("Perintah plugin tidak muncul di palette");
+      }
+      itemPlugin.click();
+      await sampai(
+        () => document.querySelector(".cm-content")?.textContent.includes("PENANDA"),
+        3000,
+        "perintah plugin",
+      );
+
+      // Pratinjau Markdown (memuat marked) di iframe ber-sandbox.
+      berkasBaru("README.md", "# Judul Uji\\n\\nHalo **dunia**.");
+      await sampai(
+        () => document.querySelector(".tab.aktif .tab-nama")?.textContent === "README.md",
+        3000,
+        "tab README.md",
+      );
+      document.querySelector("#pratinjau").click();
+      await sampai(() => {
+        const iframe = document.querySelector(".bingkai-pratinjau");
+        return document.querySelector(".pratinjau-aksara")?.open && iframe?.srcdoc.includes("<h1>");
+      }, 8000, "pratinjau Markdown");
+      const bingkai = document.querySelector(".bingkai-pratinjau");
+      if (bingkai.getAttribute("sandbox") !== "") {
+        throw new Error("Iframe pratinjau tidak ter-sandbox");
+      }
+      document.querySelector(".pratinjau-kepala button").click();
+
+      // Pengaturan tampilan.
+      document.querySelector("#pengaturan").click();
+      const dialogSet = document.querySelector(".pengaturan-aksara");
+      await sampai(() => dialogSet?.open, 3000, "dialog pengaturan");
+      dialogSet.querySelector('input[name="ukuranFont"]').value = "18";
+      dialogSet.querySelector('input[name="ukuranTab"]').value = "4";
+      dialogSet.querySelector('input[name="bungkusBaris"]').checked = true;
+      dialogSet.querySelector("button.utama").click();
+      await sampai(
+        () => getComputedStyle(document.querySelector(".cm-content")).fontSize === "18px",
+        3000,
+        "ukuran font baru",
+      );
+
+      const simpan = JSON.parse(localStorage.getItem("aksara-pengaturan") || "{}");
+      if (simpan.ukuranFont !== 18 || simpan.ukuranTab !== 4 || simpan.bungkusBaris !== true) {
+        throw new Error("Pengaturan tidak tersimpan: " + JSON.stringify(simpan));
+      }
+
+      return JSON.stringify({
+        tab: document.querySelectorAll(".tab").length,
+        font: getComputedStyle(document.querySelector(".cm-content")).fontSize,
+        pratinjau: bingkai.srcdoc.includes("<strong>dunia</strong>"),
+        pengaturan: simpan,
+      });
+    })()`,
+  );
+
+  console.log("SMOKE_LEVEL3 " + hasil);
+}
+
 function buatJendela() {
   jendela = new BrowserWindow({
     width: 1280,
@@ -2558,6 +3985,9 @@ function buatJendela() {
           if (jumlah > 0) break;
           await new Promise((selesai) => setTimeout(selesai, 100));
         }
+
+        await ujiLevel3(jendela);
+
         const ringkas = await jendela.webContents.executeJavaScript(
           `(async () => JSON.stringify({
             judul: document.title,
@@ -2609,7 +4039,7 @@ app.on("window-all-closed", () => {
 });
 ```
 
-### 5.17 `desktop/preload.cjs`
+### 5.16 `desktop/preload.cjs`
 
 Preload berjalan dengan `contextIsolation`, jadi renderer tidak pernah menerima `require` atau `fs`. Hanya fungsi yang terdaftar di sini yang tersedia sebagai `window.aksaraDesktop`.
 
@@ -2629,7 +4059,7 @@ contextBridge.exposeInMainWorld("aksaraDesktop", {
 });
 ```
 
-### 5.18 `src/platform/desktop.js`
+### 5.17 `src/platform/desktop.js`
 
 Modul ini aktif hanya jika `window.aksaraDesktop` ada. Handle desktop sengaja tidak punya method: bentuknya data biasa supaya bisa disimpan ke IndexedDB dan dipulihkan setelah aplikasi dibuka ulang. Modul `files/` dan `search/` memeriksa `handle.__aksara` untuk memilih jalur native atau File System Access API.
 
@@ -2702,7 +4132,7 @@ export function samaDesktop(a, b) {
 }
 ```
 
-### 5.19 `src/ui/dialog.js`
+### 5.18 `src/ui/dialog.js`
 
 Electron tidak mendukung `window.prompt`, jadi dialog nama berkas dan ubah nama memakai elemen `<dialog>` sendiri. Hasilnya `Promise<string|null>`, sama seperti `prompt`, sehingga pemanggilnya sederhana.
 
@@ -2774,12 +4204,940 @@ export function mintaTeks({ judul, label, nilaiAwal = "", tombol = "Simpan" }) {
 }
 ```
 
-### 5.20 Jebakan yang sudah ditangani
+### 5.19 `src/settings/settings.js`
+
+Pengaturan tampilan disimpan sebagai JSON di `localStorage` dengan kunci `aksara-pengaturan`. Semua nilai masuk lewat `normalisasiPengaturan`, jadi angka aneh, `null`, atau data rusak tidak bisa membuat editor gagal tampil. Batasnya: font 10–24 px, lebar tab 1–8 spasi.
+
+Pintasan disimpan terpisah dengan kunci `aksara-shortcut`. `normalisasiShortcut` memakai `normalisasiPintasan` dari 5.31, sehingga hanya kombinasi yang dikenal yang disimpan; entri kosong atau rusak kembali ke nilai awal.
+
+```js
+// Pengaturan tampilan editor. Disimpan di localStorage supaya bertahan setelah
+// halaman dimuat ulang. Nilai selalu dinormalisasi agar data lama atau rusak
+// tidak membuat editor gagal tampil.
+
+import { normalisasiPintasan } from "../ui/shortcut.js";
+
+const KUNCI = "aksara-pengaturan";
+const KUNCI_SHORTCUT = "aksara-shortcut";
+
+export const PENGATURAN_AWAL = Object.freeze({
+  ukuranFont: 14,
+  ukuranTab: 2,
+  bungkusBaris: false,
+});
+
+export const SHORTCUT_AWAL = Object.freeze({
+  "palet.buka": "Ctrl+Shift+P",
+  "tab.simpan": "Ctrl+S",
+  "berkas.format": "Shift+Alt+F",
+  "berkas.pratinjau": "Ctrl+Shift+V",
+  "tampilan.pengaturan": "Ctrl+,",
+});
+
+function angkaDalam(nilai, min, maks, cadangan) {
+  if (nilai === null || nilai === undefined || nilai === "" || typeof nilai === "boolean") {
+    return cadangan;
+  }
+  const angka = Number(nilai);
+  if (!Number.isFinite(angka)) return cadangan;
+  return Math.min(maks, Math.max(min, Math.round(angka)));
+}
+
+export function normalisasiPengaturan(data) {
+  return {
+    ukuranFont: angkaDalam(data?.ukuranFont, 10, 24, PENGATURAN_AWAL.ukuranFont),
+    ukuranTab: angkaDalam(data?.ukuranTab, 1, 8, PENGATURAN_AWAL.ukuranTab),
+    bungkusBaris: Boolean(data?.bungkusBaris),
+  };
+}
+
+export function normalisasiShortcut(data) {
+  const bersih = {};
+  for (const [id, kunci] of Object.entries(data || {})) {
+    if (typeof kunci !== "string" || !kunci.trim()) continue;
+    const baku = normalisasiPintasan(kunci);
+    if (baku) bersih[id] = baku;
+  }
+  return { ...SHORTCUT_AWAL, ...bersih };
+}
+
+export function bacaPengaturan() {
+  try {
+    const mentah = localStorage.getItem(KUNCI);
+    return normalisasiPengaturan(mentah ? JSON.parse(mentah) : {});
+  } catch {
+    return { ...PENGATURAN_AWAL };
+  }
+}
+
+export function simpanPengaturan(data) {
+  const bersih = normalisasiPengaturan(data);
+  try {
+    localStorage.setItem(KUNCI, JSON.stringify(bersih));
+  } catch {
+    // localStorage bisa diblokir; pengaturan tetap berlaku untuk sesi ini.
+  }
+  return bersih;
+}
+
+export function bacaShortcut() {
+  try {
+    const mentah = localStorage.getItem(KUNCI_SHORTCUT);
+    return normalisasiShortcut(mentah ? JSON.parse(mentah) : {});
+  } catch {
+    return { ...SHORTCUT_AWAL };
+  }
+}
+
+export function simpanShortcut(data) {
+  const bersih = normalisasiShortcut(data);
+  try {
+    localStorage.setItem(KUNCI_SHORTCUT, JSON.stringify(bersih));
+  } catch {
+    // localStorage bisa diblokir
+  }
+  return bersih;
+}
+
+export function resetShortcut() {
+  try {
+    localStorage.removeItem(KUNCI_SHORTCUT);
+  } catch {
+    // abaikan
+  }
+  return { ...SHORTCUT_AWAL };
+}
+```
+
+### 5.20 `src/commands/registry.js`
+
+Registry adalah satu-satunya tempat perintah terdaftar. `daftarkanPerintah` mengganti perintah dengan id yang sama, sehingga plugin bisa mendaftar ulang tanpa menduplikasi. `hapusPerintahDenganAwalan` dipakai saat plugin dihapus: semua perintah milik plugin itu hilang dari palette tanpa memuat ulang halaman. `saringPerintah` memakai semua kata pencarian dan mendahulukan perintah yang cocok lewat label, bukan hanya keterangan.
+
+```js
+// Registry perintah. Command palette dan plugin mendaftar ke sini, sedangkan
+// tombol serta pintasan keyboard memanggil perintah lewat id yang sama.
+
+const daftar = [];
+
+export function daftarkanPerintah({ id, label, jalan, pintasan = "", keterangan = "" }) {
+  if (typeof id !== "string" || !id.trim()) {
+    throw new Error("Perintah butuh id.");
+  }
+  if (typeof jalan !== "function") {
+    throw new Error(`Perintah "${id}" butuh fungsi jalan.`);
+  }
+
+  const baru = {
+    id,
+    label: String(label || id),
+    jalan,
+    pintasan,
+    keterangan,
+  };
+
+  const lama = daftar.find((p) => p.id === id);
+  if (lama) {
+    Object.assign(lama, baru);
+  } else {
+    daftar.push(baru);
+  }
+  return baru;
+}
+
+export function semuaPerintah() {
+  return [...daftar];
+}
+
+export function cariPerintah(id) {
+  return daftar.find((p) => p.id === id) ?? null;
+}
+
+// Dipakai saat plugin dilepas: perintah miliknya harus hilang dari palette
+// tanpa perlu memuat ulang halaman.
+export function hapusPerintahDenganAwalan(awalan) {
+  let jumlah = 0;
+  for (let i = daftar.length - 1; i >= 0; i -= 1) {
+    if (daftar[i].id.startsWith(awalan)) {
+      daftar.splice(i, 1);
+      jumlah += 1;
+    }
+  }
+  return jumlah;
+}
+
+export async function jalankanPerintah(id) {
+  const perintah = cariPerintah(id);
+  if (!perintah) throw new Error(`Perintah "${id}" tidak ditemukan.`);
+  return perintah.jalan();
+}
+
+// Semua kata pada pencarian harus muncul di label atau keterangan. Urutan kata
+// tidak penting, jadi "format dokumen" tetap menemukan "Format dokumen".
+export function saringPerintah(perintah, kata) {
+  const bagian = String(kata || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (!bagian.length) return [...perintah];
+
+  const cocok = perintah.filter((p) => {
+    const teks = `${p.label} ${p.keterangan}`.toLowerCase();
+    return bagian.every((b) => teks.includes(b));
+  });
+
+  // Perintah yang cocok lewat label didahulukan, lalu label terpendek. Tanpa
+  // ini, dua perintah dari plugin yang sama bisa sama-sama muncul hanya karena
+  // nama plugin ada di keterangan.
+  return cocok.sort((a, b) => {
+    const labelA = a.label.toLowerCase();
+    const labelB = b.label.toLowerCase();
+    const cocokLabelA = bagian.every((kata) => labelA.includes(kata)) ? 0 : 1;
+    const cocokLabelB = bagian.every((kata) => labelB.includes(kata)) ? 0 : 1;
+    if (cocokLabelA !== cocokLabelB) return cocokLabelA - cocokLabelB;
+    return labelA.length - labelB.length;
+  });
+}
+```
+
+### 5.21 `src/ui/palette.js`
+
+Palette berupa `<dialog>` yang dibuat sekali. Isinya dirender ulang setiap kali dibuka atau kata pencarian berubah. Navigasi memakai panah atas/bawah, Enter menjalankan, Escape menutup. Perintah dijalankan setelah dialog tertutup agar dialog lain (pengaturan, plugin) tidak bertabrakan.
+
+Pemilihan lewat mouse memakai `mousemove`, bukan `mouseenter`. Dengan `mouseenter`, pointer yang kebetulan sudah berada di atas daftar saat palette terbuka bisa tiba-tiba memindahkan pilihan.
+
+```js
+// Command palette (Ctrl+Shift+P). Daftar perintah diambil dari registry, jadi
+// perintah bawaan dan perintah dari plugin muncul di tempat yang sama.
+
+import { jalankanPerintah, semuaPerintah, saringPerintah } from "../commands/registry.js";
+
+export function buatPalette({ onPesan = () => {} } = {}) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "palet";
+  dialog.setAttribute("aria-label", "Command palette");
+
+  const kotak = document.createElement("div");
+  kotak.className = "palet-kotak";
+
+  const input = document.createElement("input");
+  input.className = "palet-input";
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.placeholder = "Ketik nama perintah…";
+
+  const daftarEl = document.createElement("ul");
+  daftarEl.className = "palet-daftar";
+  daftarEl.setAttribute("role", "listbox");
+
+  const petunjuk = document.createElement("p");
+  petunjuk.className = "palet-petunjuk";
+  petunjuk.textContent = "↑↓ pilih · Enter jalankan · Esc tutup";
+
+  kotak.append(input, daftarEl, petunjuk);
+  dialog.append(kotak);
+  document.body.append(dialog);
+
+  let hasil = [];
+  let aktif = 0;
+
+  function tandai() {
+    const tombol = [...daftarEl.querySelectorAll(".palet-item")];
+    tombol.forEach((el, i) => {
+      const terpilih = i === aktif;
+      el.classList.toggle("terpilih", terpilih);
+      el.setAttribute("aria-selected", terpilih ? "true" : "false");
+    });
+    tombol[aktif]?.scrollIntoView({ block: "nearest" });
+  }
+
+  function gambar() {
+    hasil = saringPerintah(semuaPerintah(), input.value);
+    if (aktif >= hasil.length) aktif = Math.max(0, hasil.length - 1);
+    daftarEl.replaceChildren();
+
+    if (!hasil.length) {
+      const kosong = document.createElement("li");
+      kosong.className = "palet-kosong";
+      kosong.textContent = "Tidak ada perintah yang cocok.";
+      daftarEl.append(kosong);
+      return;
+    }
+
+    hasil.forEach((perintah, i) => {
+      const li = document.createElement("li");
+      const tombol = document.createElement("button");
+      tombol.type = "button";
+      tombol.className = "palet-item";
+      tombol.dataset.id = perintah.id;
+      tombol.setAttribute("role", "option");
+
+      const label = document.createElement("span");
+      label.className = "palet-label";
+      label.textContent = perintah.label;
+
+      const pintasan = document.createElement("span");
+      pintasan.className = "palet-pintasan";
+      pintasan.textContent = perintah.pintasan;
+
+      tombol.append(label, pintasan);
+      tombol.addEventListener("mousemove", () => {
+        if (aktif === i) return;
+        aktif = i;
+        tandai();
+      });
+      tombol.addEventListener("click", () => jalankan(i));
+      li.append(tombol);
+      daftarEl.append(li);
+    });
+
+    tandai();
+  }
+
+  function jalankan(i) {
+    const perintah = hasil[i];
+    if (!perintah) return;
+
+    dialog.close();
+
+    // Jalankan setelah dialog benar-benar tertutup, supaya dialog lain yang
+    // dibuka perintah tidak bertabrakan dengan modal palette.
+    setTimeout(async () => {
+      try {
+        await jalankanPerintah(perintah.id);
+      } catch (galat) {
+        onPesan(`Perintah gagal: ${galat?.message ?? galat}`);
+      }
+    }, 0);
+  }
+
+  input.addEventListener("input", () => {
+    aktif = 0;
+    gambar();
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!hasil.length) return;
+      aktif = (aktif + 1) % hasil.length;
+      tandai();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!hasil.length) return;
+      aktif = (aktif - 1 + hasil.length) % hasil.length;
+      tandai();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      jalankan(aktif);
+    }
+  });
+
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+
+  dialog.addEventListener("close", () => {
+    input.value = "";
+    daftarEl.replaceChildren();
+    hasil = [];
+    aktif = 0;
+  });
+
+  return {
+    buka() {
+      if (dialog.open) return;
+      input.value = "";
+      aktif = 0;
+      gambar();
+      dialog.showModal();
+      input.focus();
+    },
+    tutup() {
+      if (dialog.open) dialog.close();
+    },
+    get terbuka() {
+      return dialog.open;
+    },
+  };
+}
+```
+
+### 5.22 `src/ui/settings.js`
+
+Dialog pengaturan menerima nilai awal dan mengembalikan hasil lewat `onSimpan`. Validasi akhir tetap di `normalisasiPengaturan`, jadi dialog hanya perlu mengumpulkan angka.
+
+```js
+// Dialog pengaturan. Menerima nilai awal dan mengembalikan hasil lewat
+// onSimpan. Validasi angka dilakukan lagi oleh normalisasiPengaturan.
+
+export function bukaPengaturan({ nilai, onSimpan }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog-aksara pengaturan-aksara";
+  dialog.setAttribute("aria-label", "Pengaturan editor");
+
+  const form = document.createElement("form");
+  form.method = "dialog";
+
+  const judul = document.createElement("h2");
+  judul.textContent = "Pengaturan editor";
+
+  const barisFont = document.createElement("label");
+  barisFont.className = "baris-pengaturan";
+  const labelFont = document.createElement("span");
+  labelFont.textContent = "Ukuran font (px)";
+  const inputFont = document.createElement("input");
+  inputFont.type = "number";
+  inputFont.name = "ukuranFont";
+  inputFont.min = "10";
+  inputFont.max = "24";
+  inputFont.step = "1";
+  inputFont.value = String(nilai.ukuranFont);
+  barisFont.append(labelFont, inputFont);
+
+  const barisTab = document.createElement("label");
+  barisTab.className = "baris-pengaturan";
+  const labelTab = document.createElement("span");
+  labelTab.textContent = "Lebar tab (spasi)";
+  const inputTab = document.createElement("input");
+  inputTab.type = "number";
+  inputTab.name = "ukuranTab";
+  inputTab.min = "1";
+  inputTab.max = "8";
+  inputTab.step = "1";
+  inputTab.value = String(nilai.ukuranTab);
+  barisTab.append(labelTab, inputTab);
+
+  const barisBungkus = document.createElement("label");
+  barisBungkus.className = "baris-pengaturan baris-centang";
+  const inputBungkus = document.createElement("input");
+  inputBungkus.type = "checkbox";
+  inputBungkus.name = "bungkusBaris";
+  inputBungkus.checked = Boolean(nilai.bungkusBaris);
+  const labelBungkus = document.createElement("span");
+  labelBungkus.textContent = "Bungkus baris panjang (word wrap)";
+  barisBungkus.append(inputBungkus, labelBungkus);
+
+  const catatan = document.createElement("p");
+  catatan.className = "catatan-pengaturan";
+  catatan.textContent = "Pengaturan disimpan di perangkat ini dan langsung berlaku.";
+
+  const aksi = document.createElement("div");
+  aksi.className = "dialog-aksi";
+
+  const batal = document.createElement("button");
+  batal.type = "button";
+  batal.textContent = "Batal";
+  batal.addEventListener("click", () => dialog.close());
+
+  const simpan = document.createElement("button");
+  simpan.type = "submit";
+  simpan.className = "utama";
+  simpan.textContent = "Simpan";
+
+  aksi.append(batal, simpan);
+  form.append(judul, barisFont, barisTab, barisBungkus, catatan, aksi);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    onSimpan({
+      ukuranFont: inputFont.value,
+      ukuranTab: inputTab.value,
+      bungkusBaris: inputBungkus.checked,
+    });
+    dialog.close();
+  });
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+  inputFont.focus();
+  inputFont.select();
+  return dialog;
+}
+```
+
+### 5.23 `src/ui/toast.js`
+
+Pesan singkat untuk hasil format, plugin, dan kesalahan ringan. Maksimal tiga pesan ditampilkan agar tidak menutupi editor. Pesan galat memakai garis kiri merah.
+
+```js
+// Pesan singkat di pojok bawah. Dipakai untuk hasil format, plugin, dan
+// kesalahan ringan yang tidak perlu memblokir pekerjaan pengguna.
+
+let wadah = null;
+
+function pastikanWadah() {
+  if (wadah?.isConnected) return wadah;
+  wadah = document.createElement("div");
+  wadah.className = "toast-wadah";
+  wadah.setAttribute("aria-live", "polite");
+  document.body.append(wadah);
+  return wadah;
+}
+
+export function tampilkanPesan(teks, { galat = false, lama = 2800 } = {}) {
+  const kotak = pastikanWadah();
+
+  const pesan = document.createElement("div");
+  pesan.className = galat ? "toast galat" : "toast";
+  pesan.setAttribute("role", "status");
+  pesan.textContent = teks;
+  kotak.append(pesan);
+
+  // Batasi tumpukan agar pesan lama tidak menutupi editor.
+  while (kotak.children.length > 3) kotak.firstElementChild.remove();
+
+  setTimeout(() => pesan.remove(), Math.max(1200, lama));
+}
+```
+
+### 5.24 `src/format/parsers.js`
+
+Modul ini tidak mengimpor Prettier. Tugasnya hanya memetakan nama berkas ke nama parser. Nama berkas lebih dipercaya daripada label bahasa karena label bisa berasal dari pilihan manual yang tidak cocok dengan isi dokumen.
+
+```js
+// Pemetaan nama berkas ke parser Prettier. Modul ini sengaja tidak mengimpor
+// Prettier, supaya bisa diuji cepat dan supaya bundel Prettier baru dimuat saat
+// pengguna benar-benar menjalankan format.
+
+const PETA_EKSTENSI = {
+  js: "babel",
+  jsx: "babel",
+  mjs: "babel",
+  cjs: "babel",
+  ts: "typescript",
+  tsx: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  html: "html",
+  htm: "html",
+  vue: "vue",
+  json: "json",
+  jsonc: "jsonc",
+  json5: "json5",
+  md: "markdown",
+  markdown: "markdown",
+  mdx: "mdx",
+  yaml: "yaml",
+  yml: "yaml",
+};
+
+const PETA_BAHASA = {
+  javascript: "babel",
+  jsx: "babel",
+  typescript: "typescript",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  html: "html",
+  vue: "vue",
+  json: "json",
+  markdown: "markdown",
+  yaml: "yaml",
+};
+
+export function ekstensiDari(nama = "") {
+  const berkas = String(nama).split(/[\\/]/).pop() ?? "";
+  const titik = berkas.lastIndexOf(".");
+  if (titik < 0) return "";
+  return berkas.slice(titik + 1).toLowerCase();
+}
+
+// Nama berkas lebih dipercaya daripada label bahasa, karena label bisa berasal
+// dari pilihan manual yang tidak cocok dengan isi dokumen.
+export function pilihParser(nama, bahasa = "") {
+  const dariNama = PETA_EKSTENSI[ekstensiDari(nama)];
+  if (dariNama) return dariNama;
+
+  const label = String(bahasa).trim().toLowerCase();
+  if (PETA_BAHASA[label]) return PETA_BAHASA[label];
+
+  // Label CodeMirror kadang berbentuk "C++" atau "Markdown (GFM)".
+  for (const [kunci, parser] of Object.entries(PETA_BAHASA)) {
+    if (label.includes(kunci)) return parser;
+  }
+  return null;
+}
+
+export function didukungFormat(nama, bahasa = "") {
+  return Boolean(pilihParser(nama, bahasa));
+}
+```
+
+### 5.25 `src/format/format.js`
+
+Prettier standalone dan pluginnya dimuat dinamis. Untuk JavaScript/TypeScript, plugin `estree` wajib ikut dimuat. HTML dan Vue juga memuat plugin Babel, estree, dan PostCSS agar blok `<script>` dan `<style>` ikut dirapikan.
+
+Kegagalan muat tidak disimpan di cache, sehingga percobaan berikutnya bisa mengulang. Kesalahan sintaks dari Prettier dibiarkan naik ke pemanggil; UI menampilkan baris pertamanya dan tidak mengubah dokumen.
+
+```js
+// Formatter memakai Prettier standalone di browser. Prettier dan pluginnya
+// dimuat dinamis, jadi bundel awal editor tetap kecil dan pengguna yang tidak
+// pernah memformat tidak membayar biaya unduhnya.
+
+import { pilihParser } from "./parsers.js";
+
+const cachePlugin = new Map();
+
+async function pluginUntuk(parser) {
+  if (cachePlugin.has(parser)) return cachePlugin.get(parser);
+
+  let janji;
+  switch (parser) {
+    case "babel":
+    case "json":
+    case "json5":
+      janji = Promise.all([
+        import("prettier/plugins/babel"),
+        import("prettier/plugins/estree"),
+      ]);
+      break;
+    case "typescript":
+      janji = Promise.all([
+        import("prettier/plugins/typescript"),
+        import("prettier/plugins/estree"),
+      ]);
+      break;
+    case "css":
+    case "scss":
+    case "less":
+      janji = Promise.all([import("prettier/plugins/postcss")]);
+      break;
+    case "html":
+    case "vue":
+      // Plugin tambahan dipakai untuk blok <script> dan <style> di dalam HTML
+      // serta komponen Vue.
+      janji = Promise.all([
+        import("prettier/plugins/html"),
+        import("prettier/plugins/babel"),
+        import("prettier/plugins/estree"),
+        import("prettier/plugins/postcss"),
+      ]);
+      break;
+    case "markdown":
+    case "mdx":
+      janji = Promise.all([import("prettier/plugins/markdown")]);
+      break;
+    case "yaml":
+      janji = Promise.all([import("prettier/plugins/yaml")]);
+      break;
+    default:
+      throw new Error(`Parser "${parser}" belum didukung.`);
+  }
+
+  janji = janji.catch((galat) => {
+    // Jangan simpan kegagalan muat; percobaan berikutnya boleh mengulang.
+    cachePlugin.delete(parser);
+    throw galat;
+  });
+
+  cachePlugin.set(parser, janji);
+  return janji;
+}
+
+export async function formatTeks({ teks, nama, bahasa = "", ukuranTab = 2 }) {
+  const parser = pilihParser(nama, bahasa);
+  if (!parser) {
+    throw new Error(
+      "Format belum tersedia untuk bahasa ini. Yang didukung: JavaScript, TypeScript, CSS/SCSS/LESS, HTML/Vue, JSON, Markdown, dan YAML.",
+    );
+  }
+
+  const [prettier, plugin] = await Promise.all([
+    import("prettier/standalone"),
+    pluginUntuk(parser),
+  ]);
+
+  const hasil = await prettier.format(teks, {
+    parser,
+    plugins: plugin,
+    tabWidth: ukuranTab,
+    printWidth: 100,
+    endOfLine: "lf",
+  });
+
+  return { teks: hasil, parser };
+}
+```
+
+### 5.26 `src/plugins/loader.js`
+
+Plugin diubah menjadi blob JavaScript lalu diimpor. API yang diberikan hanya operasi editor. Setiap `addCommand` mendaftar ke registry dengan id berawalan id plugin, sehingga dua plugin boleh memakai label yang sama dan perintah satu plugin bisa dicabut tanpa menyentuh plugin lain.
+
+`aktifkanPlugin` menerima teks sumber; `pasangPlugin` membungkusnya untuk dialog pemasangan dan mengembalikan sumber itu agar `main.js` bisa menyimpannya di `localStorage`. Bila `activate` melempar galat, perintah yang sempat didaftarkan dibersihkan lagi.
+
+```js
+// Pemuat plugin. Plugin adalah satu berkas JavaScript yang mengekspor default
+// { nama, activate(api) }. Plugin berjalan di halaman yang sama dengan editor,
+// jadi UI wajib menampilkan peringatan sebelum memasang.
+//
+// Sumber plugin disimpan pemanggil (main.js) agar bisa dimuat lagi saat halaman
+// dibuka. Fungsi di sini hanya mengubah teks sumber menjadi perintah aktif.
+
+import { daftarkanPerintah, hapusPerintahDenganAwalan } from "../commands/registry.js";
+
+function idAman(teks) {
+  const bersih = String(teks)
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return bersih || "perintah";
+}
+
+function buatApi({ view, pesan, awalan, namaPlugin, idPerintah }) {
+  return {
+    getDoc: () => view.state.doc.toString(),
+    getSelection() {
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    },
+    replaceSelection(teksBaru) {
+      view.dispatch(view.state.replaceSelection(String(teksBaru)));
+    },
+    insert(teksBaru) {
+      view.dispatch(view.state.replaceSelection(String(teksBaru)));
+    },
+    addCommand(label, jalan) {
+      if (typeof label !== "string" || !label.trim()) {
+        throw new Error("addCommand butuh label teks.");
+      }
+      if (typeof jalan !== "function") {
+        throw new Error("addCommand butuh fungsi.");
+      }
+      const id = `${awalan}-${idAman(label)}`;
+      daftarkanPerintah({
+        id,
+        label,
+        keterangan: `Plugin: ${namaPlugin}`,
+        jalan,
+      });
+      idPerintah.push(id);
+      return id;
+    },
+    pesan: (teksPesan) => pesan(String(teksPesan)),
+  };
+}
+
+// Mengaktifkan plugin dari teks sumber. `awalan` menjadi awalan id perintah,
+// sehingga main.js bisa mencabut semua perintah plugin itu tanpa memuat ulang.
+export async function aktifkanPlugin({
+  sumber,
+  nama = "Plugin",
+  view,
+  pesan = () => {},
+  awalan = "plugin",
+}) {
+  const url = URL.createObjectURL(new Blob([sumber], { type: "text/javascript" }));
+  const idPerintah = [];
+
+  try {
+    // Vite tidak boleh mencoba membundel URL blob ini.
+    const modul = await import(/* @vite-ignore */ url);
+    const plugin = modul.default;
+
+    if (!plugin || typeof plugin.activate !== "function") {
+      throw new Error("Plugin harus mengekspor default { nama, activate(api) }.");
+    }
+
+    const namaPlugin = plugin.nama ?? nama;
+    const api = buatApi({ view, pesan, awalan, namaPlugin, idPerintah });
+
+    try {
+      await plugin.activate(api);
+    } catch (galat) {
+      // Jangan tinggalkan perintah setengah jadi bila activate gagal.
+      hapusPerintahDenganAwalan(`${awalan}-`);
+      throw galat;
+    }
+
+    return { nama: namaPlugin, jumlahPerintah: idPerintah.length, idPerintah };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Dipakai dialog pemasangan: membaca berkas, mengaktifkan, dan mengembalikan
+// sumbernya agar pemanggil bisa menyimpannya.
+export async function pasangPlugin({ berkas, view, pesan, awalan }) {
+  const sumber = await berkas.text();
+  const hasil = await aktifkanPlugin({
+    sumber,
+    nama: berkas.name,
+    view,
+    pesan,
+    awalan,
+  });
+  return { ...hasil, sumber };
+}
+```
+
+### 5.27 `src/preview/preview.js`
+
+Pratinjau memakai iframe dengan atribut `sandbox` kosong: tanpa skrip dan tanpa origin yang sama. Markdown diubah dengan `marked` lalu dibungkus gaya yang mengikuti tema aktif. HTML ditampilkan apa adanya, tetapi skripnya tetap diblokir sandbox.
+
+Mode terang/gelap dibaca dari `document.documentElement.dataset.mode` yang diisi `terapkanVariabelCSS`. Nilai itu dihitung dari luminansi warna latar tema, jadi tema kustom ikut menentukan tampilan pratinjau.
+
+```js
+// Pratinjau Markdown dan HTML di dalam iframe ber-sandbox. Sandbox kosong
+// berarti skrip tidak berjalan dan iframe berada di origin opaque, sehingga
+// dokumen yang dipratinjau tidak bisa menyentuh aplikasi atau localStorage.
+
+export function jenisPratinjau(nama = "", bahasa = "") {
+  const berkas = String(nama).split(/[\\/]/).pop() ?? "";
+  const titik = berkas.lastIndexOf(".");
+  const ekstensi = titik < 0 ? "" : berkas.slice(titik + 1).toLowerCase();
+
+  if (["md", "markdown", "mdx"].includes(ekstensi)) return "markdown";
+  if (["html", "htm"].includes(ekstensi)) return "html";
+
+  const label = String(bahasa).toLowerCase();
+  if (label.includes("markdown")) return "markdown";
+  if (label.includes("html")) return "html";
+  return null;
+}
+
+function gayaMarkdown() {
+  const mode = document.documentElement.dataset.mode;
+  const gelap = mode
+    ? mode === "gelap"
+    : document.documentElement.dataset.theme === "gelap";
+  const latar = gelap ? "#0f172a" : "#ffffff";
+  const teks = gelap ? "#e2e8f0" : "#1e293b";
+  const redup = gelap ? "#94a3b8" : "#64748b";
+  const garis = gelap ? "#1e293b" : "#e2e8f0";
+  const aksen = gelap ? "#38bdf8" : "#0284c7";
+  const kode = gelap ? "rgba(148, 163, 184, 0.14)" : "rgba(148, 163, 184, 0.18)";
+
+  return `
+    :root { color-scheme: ${gelap ? "dark" : "light"}; }
+    body {
+      margin: 0;
+      padding: 1.5rem 1.75rem 3rem;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      background: ${latar};
+      color: ${teks};
+    }
+    h1, h2, h3, h4 { line-height: 1.25; margin: 1.4em 0 0.5em; }
+    h1:first-child { margin-top: 0; }
+    a { color: ${aksen}; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { background: ${kode}; padding: 0.1em 0.3em; border-radius: 0.25rem; font-size: 0.9em; }
+    pre { background: ${kode}; padding: 0.85rem 1rem; border-radius: 0.45rem; overflow: auto; }
+    pre code { background: none; padding: 0; }
+    blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid ${aksen}; color: ${redup}; }
+    table { border-collapse: collapse; margin: 1rem 0; }
+    th, td { border: 1px solid ${garis}; padding: 0.35rem 0.6rem; text-align: left; }
+    img { max-width: 100%; height: auto; }
+    hr { border: none; border-top: 1px solid ${garis}; margin: 1.5rem 0; }
+  `;
+}
+
+export async function bukaPratinjau({ nama, bahasa = "", teks, onPesan = () => {} }) {
+  const jenis = jenisPratinjau(nama, bahasa);
+  if (!jenis) {
+    onPesan("Pratinjau hanya tersedia untuk Markdown dan HTML.");
+    return false;
+  }
+
+  let isi = teks;
+  if (jenis === "markdown") {
+    const { marked } = await import("marked");
+    const badan = marked.parse(teks);
+    isi = `<!doctype html><html lang="id"><head><meta charset="utf-8"><style>${gayaMarkdown()}</style></head><body>${badan}</body></html>`;
+  }
+
+  const dialog = document.createElement("dialog");
+  dialog.className = "pratinjau-aksara";
+
+  const kepala = document.createElement("div");
+  kepala.className = "pratinjau-kepala";
+
+  const judul = document.createElement("h2");
+  judul.textContent = `Pratinjau: ${nama}`;
+
+  const tutup = document.createElement("button");
+  tutup.type = "button";
+  tutup.textContent = "Tutup";
+  tutup.addEventListener("click", () => dialog.close());
+
+  kepala.append(judul, tutup);
+
+  const bingkai = document.createElement("iframe");
+  bingkai.className = "bingkai-pratinjau";
+  bingkai.title = `Pratinjau ${nama}`;
+  // Sandbox tanpa allow-scripts: dokumen tidak bisa menjalankan skrip.
+  bingkai.setAttribute("sandbox", "");
+  bingkai.setAttribute("referrerpolicy", "no-referrer");
+  bingkai.srcdoc = isi;
+
+  dialog.append(kepala, bingkai);
+  document.body.append(dialog);
+
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+
+  dialog.showModal();
+  return true;
+}
+```
+
+### 5.28 `extensions/contoh-plugin.js`
+
+Plugin contoh untuk syarat Level 3. Ia mendaftarkan dua perintah: mengubah teks terpilih menjadi huruf besar dan menyisipkan tanggal. Berkas ini juga dipakai uji browser dan uji asap desktop.
+
+```js
+// Contoh plugin Aksara.
+//
+// Cara memasang: klik tombol "Plugin" di aplikasi, pilih berkas ini, lalu
+// jalankan perintahnya dari command palette (Ctrl+Shift+P).
+//
+// PERINGATAN: plugin berjalan di halaman yang sama dengan editor dan punya
+// akses penuh ke DOM, localStorage, isi dokumen, dan jaringan. Pasang hanya
+// plugin yang kamu tulis sendiri atau sudah kamu baca seluruhnya.
+
+export default {
+  nama: "Contoh: Huruf Besar",
+
+  activate(api) {
+    api.addCommand("Huruf Besar", () => {
+      const teks = api.getSelection();
+      if (!teks) {
+        api.pesan("Pilih teks dulu, lalu jalankan perintah Huruf Besar.");
+        return;
+      }
+      api.replaceSelection(teks.toUpperCase());
+    });
+
+    api.addCommand("Sisipkan Tanggal", () => {
+      const tanggal = new Date().toLocaleDateString("id-ID", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      });
+      api.insert(tanggal);
+    });
+  },
+};
+```
+
+### 5.29 Jebakan yang sudah ditangani
 
 | Jebakan | Penanganan |
 |---|---|
 | Editor tidak bisa digulir, seluruh halaman ikut bergerak | `body` flex, `#editor` dengan `flex: 1` dan `min-height: 0`, `.cm-editor { height: 100% }` |
-| Ctrl+S memunculkan dialog simpan browser | Binding `Mod-s` dengan `preventDefault: true` |
+| Ctrl+S memunculkan dialog simpan browser | Pencocok pintasan global memanggil `tab.simpan` dan memanggil `preventDefault()` |
 | Dua berkas dibuka cepat, status bahasa salah | Penghitung `nomorPermintaan` |
 | Deteksi otomatis dan pilihan manual saling menimpa | Keduanya memakai penghitung `nomorPermintaan` yang sama |
 | Memilih *Otomatis* tidak memicu event | Mengatur `select.value` lewat kode tidak memicu `change`; pemanggilan bahasa dilakukan eksplisit setelah membuka berkas |
@@ -2788,7 +5146,7 @@ export function mintaTeks({ judul, label, nilaiAwal = "", tombol = "Simpan" }) {
 | Perubahan hilang tanpa peringatan | Penanda "belum disimpan", `confirm()` saat menutup tab kotor, `beforeunload` |
 | Tema pucat saat mode terang | Dua `HighlightStyle` terpisah, bukan satu dengan `dark: false` |
 | Tab tidak bisa keluar dari editor | `indentWithTab`; keluar dengan **Escape** lalu **Tab** |
-| Berkas 5 MB terasa berat | Diketahui dan diterima di Level 1; optimasi di Level 3 |
+| Berkas 5 MB terasa berat | Diketahui dan diterima; editor belum punya virtualisasi khusus |
 | `extensions` di tingkat modul | Dipindah ke dalam `buatEditor`; tiap `EditorView` punya daftar sendiri |
 | Dropdown terlalu lebar | `max-width` pada `select`, teks pilihan dipendekkan |
 | Riwayat undo bercampur antar tab | Satu `EditorState` per tab; `view.setState` saat pindah tab |
@@ -2809,76 +5167,482 @@ export function mintaTeks({ judul, label, nilaiAwal = "", tombol = "Simpan" }) {
 | Renderer bisa membaca jalur sembarang | Proses utama menolak jalur di luar izin; nama berkas divalidasi |
 | Aset Vite tidak ditemukan di `app://` | `base: "./"` di `vite.config.js` + protokol `app://` menyajikan `dist/` |
 | AppImage gagal jalan tanpa FUSE | Jalankan dengan `--appimage-extract-and-run`, atau pasang `libfuse2` |
+| Prettier standalone gagal mem-parse JS/TS | Plugin `estree` dimuat bersama Babel/TypeScript |
+| Format HTML tidak merapikan `<script>`/`<style>` | Plugin Babel, estree, dan PostCSS ikut dimuat untuk parser HTML/Vue |
+| Format gagal karena sintaks | Toast menampilkan baris pertama galat; dokumen tidak diubah |
+| Pointer mengubah pilihan palette saat baru dibuka | Pemilihan mouse memakai `mousemove`, bukan `mouseenter` |
+| Dialog palette dianggap masih ada setelah ditutup | `<dialog>` tetap di DOM dengan `open=false`; uji memeriksa visibilitas |
+| Font berubah tetapi ukuran baris CodeMirror salah | Font dan word wrap berada di compartment yang dikonfigurasi ulang |
+| Satu tombol menjalankan dua aksi | Semua pintasan perintah dipindah ke satu pendengar `keydown`; keymap per perintah dihapus |
+| Pintasan yang diketik pengguna tidak dikenal | `normalisasiPintasan` menolak dan dialog menampilkan pesan di tempat, tanpa menyimpan |
+| Ctrl+S ikut menangkap Ctrl+Shift+S | `cocokPintasan` mensyaratkan modifier sama persis |
+| Tema kustom gelap dianggap terang | Mode dihitung dari luminansi warna latar, bukan awalan kode warna |
+| Plugin hilang setelah halaman dimuat ulang | Sumber plugin disimpan di `localStorage` dan dimuat lagi saat mulai |
+| Plugin yang sama dipasang dua kali menumpuk perintah | Entri dengan nama sama diganti; perintah lama dicabut lebih dulu |
+| Plugin dihapus tetapi perintahnya masih muncul | `hapusPerintahDenganAwalan` membersihkan registry saat tombol Hapus dipakai |
+| `localStorage` diblokir | `simpanPengaturan` menangkap galat; pengaturan tetap berlaku untuk sesi itu |
+| Plugin gagal karena CSP memblokir `blob:` | Galat ditampilkan di dialog plugin, bukan hanya di konsol |
+| Pratinjau HTML tidak menjalankan skrip | Disengaja: sandbox kosong. Dokumentasikan sebagai batasan |
+
+---
+
+### 5.30 `src/themes/custom.js`
+
+Tema adalah data, bukan kode. Tema bawaan dan tema kustom memakai bentuk yang sama:
+`{ nama, variabel, highlight }`. `variabel` berisi pasangan variabel CSS untuk kerangka
+aplikasi, sedangkan `highlight` berisi warna token untuk CodeMirror. Tema kustom disimpan
+di `localStorage` dengan kunci `aksara-tema-kustom` dan id `kustom-<nama>`.
+
+Mode terang/gelap tidak ditebak dari awalan warna, tetapi dihitung dari luminansi warna
+latar. Dengan begitu tema buatan pengguna tetap dianggap gelap bila latarnya gelap, dan
+pratinjau Markdown memakai mode yang sama.
+
+```js
+// Tema kustom yang bisa diatur pengguna. Disimpan di localStorage.
+
+import { EditorView } from "@codemirror/view";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags as t } from "@lezer/highlight";
+
+const KUNCI_TEMA = "aksara-tema-kustom";
+const KUNCI_TEMA_AKTIF = "aksara-tema-aktif";
+
+export const TEMA_BAWAAN = Object.freeze({
+  gelap: {
+    nama: "Gelap (bawaan)",
+    variabel: {
+      "--bg": "#0f172a",
+      "--teks": "#e2e8f0",
+      "--bg-panel": "#111c33",
+      "--bg-tab": "#0b1424",
+      "--garis": "#1e293b",
+      "--aksen": "#38bdf8",
+      "--editor-bg": "#0f172a",
+      "--editor-fg": "#e2e8f0",
+      "--editor-caret": "#38bdf8",
+      "--editor-selection": "#1e3a5f",
+      "--editor-gutter": "#64748b",
+      "--editor-active-line": "#16233b",
+      "--editor-match": "#3b2f16",
+    },
+    highlight: {
+      keyword: "#c084fc",
+      string: "#86efac",
+      number: "#fdba74",
+      bool: "#fdba74",
+      comment: "#64748b",
+      function: "#7dd3fc",
+      definition: "#e2e8f0",
+      typeName: "#5eead4",
+      className: "#5eead4",
+      propertyName: "#93c5fd",
+      tagName: "#fca5a5",
+      attributeName: "#fdba74",
+      operator: "#94a3b8",
+      invalid: "#f87171",
+    },
+  },
+  terang: {
+    nama: "Terang (bawaan)",
+    variabel: {
+      "--bg": "#f8fafc",
+      "--teks": "#1e293b",
+      "--bg-panel": "#f1f5f9",
+      "--bg-tab": "#e8eef6",
+      "--garis": "#e2e8f0",
+      "--aksen": "#0284c7",
+      "--editor-bg": "#ffffff",
+      "--editor-fg": "#1e293b",
+      "--editor-caret": "#0284c7",
+      "--editor-selection": "#dbeafe",
+      "--editor-gutter": "#94a3b8",
+      "--editor-active-line": "#f1f5f9",
+      "--editor-match": "#fef3c7",
+    },
+    highlight: {
+      keyword: "#7c3aed",
+      string: "#15803d",
+      number: "#c2410c",
+      bool: "#c2410c",
+      comment: "#94a3b8",
+      function: "#0369a1",
+      definition: "#1e293b",
+      typeName: "#0f766e",
+      className: "#0f766e",
+      propertyName: "#1d4ed8",
+      tagName: "#b91c1c",
+      attributeName: "#c2410c",
+      operator: "#475569",
+      invalid: "#dc2626",
+    },
+  },
+});
+
+function temaSah(tema) {
+  return (
+    tema &&
+    typeof tema.nama === "string" &&
+    tema.variabel &&
+    typeof tema.variabel === "object" &&
+    tema.highlight &&
+    typeof tema.highlight === "object"
+  );
+}
+
+function ambilKustom() {
+  try {
+    const mentah = localStorage.getItem(KUNCI_TEMA);
+    const data = mentah ? JSON.parse(mentah) : {};
+    if (!data || typeof data !== "object") return {};
+    // Data lama atau rusak tidak boleh membuat editor gagal tampil.
+    return Object.fromEntries(
+      Object.entries(data).filter(([, tema]) => temaSah(tema)),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function komponen(warna) {
+  const teks = String(warna ?? "").trim();
+  const hex = teks.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const nilai = hex[1].length === 3
+      ? [...hex[1]].map((huruf) => huruf + huruf).join("")
+      : hex[1];
+    return [0, 2, 4].map((i) => parseInt(nilai.slice(i, i + 2), 16));
+  }
+  const rgb = teks.match(/^rgba?\(([^)]+)\)$/i);
+  if (rgb) {
+    const bagian = rgb[1].split(",").slice(0, 3).map((angka) => Number(angka.trim()));
+    if (bagian.length === 3 && bagian.every((angka) => Number.isFinite(angka))) {
+      return bagian;
+    }
+  }
+  return null;
+}
+
+// Menentukan mode terang/gelap dari warna latar. Dipakai CodeMirror dan
+// pratinjau agar tema kustom ikut dianggap gelap bila latarnya gelap.
+export function apakahGelap(warna) {
+  const bagian = komponen(warna);
+  if (!bagian) return true;
+  const [r, g, b] = bagian.map((angka) => {
+    const n = angka / 255;
+    return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5;
+}
+
+function simpanKustom(data) {
+  try {
+    localStorage.setItem(KUNCI_TEMA, JSON.stringify(data));
+  } catch {
+    // localStorage diblokir
+  }
+}
+
+export function daftarTema() {
+  const kustom = ambilKustom();
+  return {
+    ...TEMA_BAWAAN,
+    ...kustom,
+  };
+}
+
+export function ambilTemaAktif() {
+  try {
+    const tersimpan = localStorage.getItem(KUNCI_TEMA_AKTIF);
+    if (tersimpan && daftarTema()[tersimpan]) return tersimpan;
+  } catch {
+    // abaikan
+  }
+  if (typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches) {
+    return "terang";
+  }
+  return "gelap";
+}
+
+export function simpanTemaAktif(id) {
+  try {
+    localStorage.setItem(KUNCI_TEMA_AKTIF, id);
+  } catch {
+    // abaikan
+  }
+}
+
+export function hapusTema(id) {
+  if (TEMA_BAWAAN[id]) return false; // tidak bisa hapus tema bawaan
+  const kustom = ambilKustom();
+  if (!kustom[id]) return false;
+  delete kustom[id];
+  simpanKustom(kustom);
+  return true;
+}
+
+export function simpanTemaKustom(id, { nama, variabel, highlight }) {
+  const kustom = ambilKustom();
+  kustom[id] = { nama, variabel, highlight };
+  simpanKustom(kustom);
+}
+
+export function terapkanVariabelCSS(variabel) {
+  for (const [kunci, nilai] of Object.entries(variabel ?? {})) {
+    document.documentElement.style.setProperty(kunci, nilai);
+  }
+  document.documentElement.dataset.mode = apakahGelap(variabel?.["--bg"])
+    ? "gelap"
+    : "terang";
+}
+
+
+function bangunHighlightStyle(highlight) {
+  return HighlightStyle.define([
+    { tag: t.keyword, color: highlight.keyword },
+    { tag: t.string, color: highlight.string },
+    { tag: t.number, color: highlight.number },
+    { tag: t.bool, color: highlight.bool },
+    { tag: t.comment, color: highlight.comment, fontStyle: "italic" },
+    { tag: t.function(t.variableName), color: highlight.function },
+    { tag: t.definition(t.variableName), color: highlight.definition },
+    { tag: t.typeName, color: highlight.typeName },
+    { tag: t.className, color: highlight.className },
+    { tag: t.propertyName, color: highlight.propertyName },
+    { tag: t.tagName, color: highlight.tagName },
+    { tag: t.attributeName, color: highlight.attributeName },
+    { tag: t.operator, color: highlight.operator },
+    { tag: t.invalid, color: highlight.invalid },
+  ]);
+}
+
+export function buatTemaCodeMirror(tema) {
+  const kerangka = {
+    "&": {
+      height: "100%",
+      backgroundColor: "var(--editor-bg)",
+      color: "var(--editor-fg)",
+    },
+    "&.cm-focused": { outline: "none" },
+    ".cm-content": {
+      fontFamily: "var(--font-editor)",
+      fontSize: "inherit",
+      caretColor: "var(--editor-caret)",
+    },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--editor-caret)" },
+    ".cm-selectionBackground, .cm-content ::selection": {
+      backgroundColor: "var(--editor-selection) !important",
+    },
+    ".cm-gutters": {
+      backgroundColor: "var(--editor-bg)",
+      color: "var(--editor-gutter)",
+      border: "none",
+    },
+    ".cm-activeLine": { backgroundColor: "var(--editor-active-line)" },
+    ".cm-activeLineGutter": { backgroundColor: "var(--editor-active-line)" },
+    ".cm-panels": {
+      backgroundColor: "var(--editor-bg)",
+      color: "var(--editor-fg)",
+      borderTop: "1px solid var(--garis)",
+    },
+    ".cm-searchMatch": { backgroundColor: "var(--editor-match)" },
+    ".cm-tooltip": {
+      backgroundColor: "var(--editor-bg)",
+      color: "var(--editor-fg)",
+      border: "1px solid var(--garis)",
+    },
+  };
+
+  const tampilan = EditorView.theme(kerangka, {
+    dark: apakahGelap(tema.variabel["--bg"]),
+  });
+  const highlight = bangunHighlightStyle(tema.highlight);
+
+  return [tampilan, syntaxHighlighting(highlight)];
+}
+```
+
+### 5.31 `src/ui/shortcut.js`
+
+Pencocokan pintasan dibuat satu kali untuk semua perintah yang bisa diubah. Sebelumnya
+setiap perintah memasang keymap CodeMirror sendiri, sehingga satu tombol bisa memicu dua
+aksi. Sekarang `main.js` membaca `shortcutAktif` dan memanggil perintah lewat registry,
+baik saat fokus berada di editor maupun di panel lain.
+
+`normalisasiPintasan` menyeragamkan urutan modifier dan nama tombol, lalu menolak
+pintasan yang tidak dikenal. Satu huruf tanpa modifier juga ditolak agar tidak menangkap
+ketikan biasa. `cocokPintasan` mensyaratkan modifier sama persis, sehingga `Ctrl+S` tidak
+ikut menangkap `Ctrl+Shift+S`.
+
+```js
+// Pencocokan pintasan keyboard. Dipakai satu kali di main.js untuk semua
+// perintah yang bisa diubah, sehingga tombol dan keyboard memakai registry
+// perintah yang sama.
+
+const NAMA_KUNCI = {
+  esc: "Escape",
+  escape: "Escape",
+  space: "Space",
+  " ": "Space",
+  up: "ArrowUp",
+  arrowup: "ArrowUp",
+  down: "ArrowDown",
+  arrowdown: "ArrowDown",
+  left: "ArrowLeft",
+  arrowleft: "ArrowLeft",
+  right: "ArrowRight",
+  arrowright: "ArrowRight",
+  del: "Delete",
+  delete: "Delete",
+  backspace: "Backspace",
+  return: "Enter",
+  enter: "Enter",
+  tab: "Tab",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+  insert: "Insert",
+};
+
+const URUTAN_MODIFIER = ["Ctrl", "Shift", "Alt", "Meta"];
+
+function namaKunci(teks) {
+  const kecil = teks.toLowerCase();
+  if (NAMA_KUNCI[kecil]) return NAMA_KUNCI[kecil];
+  if (/^f([1-9]|1[0-2])$/.test(kecil)) return kecil.toUpperCase();
+  if ([...teks].length === 1) return teks.toUpperCase();
+  return null;
+}
+
+function pecahPintasan(teks) {
+  const bagian = String(teks ?? "")
+    .split("+")
+    .map((bagian) => bagian.trim())
+    .filter(Boolean);
+  if (!bagian.length) return null;
+
+  const kunci = namaKunci(bagian[bagian.length - 1]);
+  if (!kunci) return null;
+
+  const modifier = new Set();
+  for (const bagianMod of bagian.slice(0, -1)) {
+    const kecil = bagianMod.toLowerCase();
+    if (kecil === "ctrl" || kecil === "control") modifier.add("Ctrl");
+    else if (kecil === "shift") modifier.add("Shift");
+    else if (kecil === "alt") modifier.add("Alt");
+    else if (kecil === "meta" || kecil === "cmd" || kecil === "command") modifier.add("Meta");
+    else if (kecil === "mod") modifier.add("Mod");
+    else return null;
+  }
+
+  if (modifier.has("Mod")) {
+    modifier.delete("Mod");
+    const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
+    modifier.add(mac ? "Meta" : "Ctrl");
+  }
+
+  // Tanpa modifier, satu huruf akan menangkap ketikan biasa di editor.
+  if (modifier.size === 0 && [...kunci].length === 1) return null;
+
+  return { modifier, kunci };
+}
+
+// Mengembalikan bentuk baku untuk ditampilkan, atau "" bila tidak valid.
+export function normalisasiPintasan(teks) {
+  const hasil = pecahPintasan(teks);
+  if (!hasil) return "";
+
+  const urut = URUTAN_MODIFIER.filter((nama) => hasil.modifier.has(nama));
+  return [...urut, hasil.kunci].join("+");
+}
+
+// true bila event keyboard persis memenuhi pintasan. Kelebihan modifier
+// dianggap tidak cocok, supaya Ctrl+S tidak ikut menangkap Ctrl+Shift+S.
+export function cocokPintasan(event, teks) {
+  const hasil = pecahPintasan(teks);
+  if (!hasil) return false;
+
+  const ditekan = {
+    Ctrl: Boolean(event.ctrlKey),
+    Shift: Boolean(event.shiftKey),
+    Alt: Boolean(event.altKey),
+    Meta: Boolean(event.metaKey),
+  };
+
+  for (const nama of URUTAN_MODIFIER) {
+    if (hasil.modifier.has(nama) !== ditekan[nama]) return false;
+  }
+
+  // Shift mengubah angka menjadi simbol (!, @, ...), jadi kembalikan ke
+  // angka aslinya agar "Ctrl+Shift+9" tetap bisa dicocokkan.
+  const simbolAngka = {
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5",
+    "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+  };
+  let kunciEvent = event.key === " " ? "Space" : event.key;
+  if (event.shiftKey && simbolAngka[kunciEvent]) kunciEvent = simbolAngka[kunciEvent];
+
+  return kunciEvent.toLowerCase() === hasil.kunci.toLowerCase();
+}
+```
 
 ---
 
 ## 6. Plugin
 
-Dipakai mulai Level 3. Bentuk paling sederhana: satu file `.js` yang dipasang lewat tombol.
+Dipakai sejak Level 3. Implementasi lengkapnya ada di 5.26, contoh di 5.28.
 
 ### 6.1 Kontrak plugin
 
+Satu berkas `.js` dengan default export:
+
 ```js
-// extensions/huruf-besar.js
 export default {
-  nama: "Huruf Besar",
+  nama: "Contoh",
   activate(api) {
     api.addCommand("Huruf Besar", () => {
-      const teks = api.getSelection();
-      api.replaceSelection(teks.toUpperCase());
+      api.replaceSelection(api.getSelection().toUpperCase());
     });
   },
 };
 ```
 
-API yang disediakan: `getSelection()`, `replaceSelection(teks)`, `addCommand(label, jalankan)`, `getDoc()`, `insert(teks)`.
+`activate` boleh `async`. Jika `activate` melempar galat, dialog pemasangan menampilkan pesannya dan plugin dianggap gagal.
 
-### 6.2 Pemuat
+### 6.2 API yang tersedia
 
-```js
-// src/plugins/loader.js
-export async function pasangPlugin(berkas, view, toolbar) {
-  const teks = await berkas.text();
-  const url = URL.createObjectURL(new Blob([teks], { type: "text/javascript" }));
-  try {
-    const plugin = (await import(/* @vite-ignore */ url)).default;
-    if (!plugin || typeof plugin.activate !== "function") {
-      throw new Error("Plugin harus mengekspor default { activate(api) }");
-    }
-    plugin.activate({
-      getDoc: () => view.state.doc.toString(),
-      getSelection() {
-        const { from, to } = view.state.selection.main;
-        return view.state.sliceDoc(from, to);
-      },
-      replaceSelection(teks) {
-        view.dispatch(view.state.replaceSelection(teks));
-      },
-      insert(teks) {
-        view.dispatch(view.state.replaceSelection(teks));
-      },
-      addCommand(label, jalankan) {
-        const tombol = document.createElement("button");
-        tombol.type = "button";
-        tombol.textContent = label;
-        tombol.addEventListener("click", jalankan);
-        toolbar.append(tombol);
-      },
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-```
+| Anggota | Guna |
+|---|---|
+| `getDoc()` | Seluruh isi dokumen sebagai teks |
+| `getSelection()` | Teks yang sedang dipilih (string kosong bila tidak ada) |
+| `replaceSelection(teks)` | Mengganti pilihan dengan teks baru |
+| `insert(teks)` | Sama dengan `replaceSelection`; disediakan agar niat plugin jelas |
+| `addCommand(label, jalan)` | Mendaftarkan perintah ke command palette; mengembalikan id |
+| `pesan(teks)` | Menampilkan toast singkat |
 
-### 6.3 Batasan yang harus ditulis di UI
+API ini sengaja sempit. Plugin **tidak** menerima `EditorView`, `document`, atau `window` lewat parameter. Tetapi karena kode plugin berjalan di halaman yang sama, ia tetap bisa mengakses semuanya lewat global. API sempit bukan batas keamanan.
 
-- Plugin **hilang** saat halaman dimuat ulang.
-- Plugin **tidak bisa** memakai `import` paket npm (tidak ada resolusi modul di dalam blob).
-- Plugin **punya akses penuh** ke halaman: DOM, `localStorage`, isi editor, dan jaringan.
-- Beberapa konfigurasi CSP memblokir impor dari `blob:`. Jika terjadi, plugin tidak akan jalan, dan pesan galatnya harus ditampilkan ke pengguna.
+### 6.3 Cara memasang dan menjalankan
 
-**Peringatan yang wajib tampil di UI:** *"Pasang hanya plugin yang kamu tulis atau sudah kamu baca seluruhnya."*
+1. Klik **Plugin** di header.
+2. Baca peringatan, lalu pilih satu berkas `.js`.
+3. Klik **Pasang**.
+4. Buka command palette dengan **Ctrl+Shift+P**, lalu cari label perintah yang didaftarkan plugin.
+
+Setelah dipasang, sumber plugin disimpan di `localStorage` dan dimuat otomatis pada setiap halaman dibuka. Memasang plugin dengan nama yang sama mengganti versi lama. Tombol **Hapus** di dialog Plugin mencabut perintahnya dan menghapus entri tersimpan.
+
+Plugin contoh ada di `extensions/contoh-plugin.js` dan mendaftarkan **Huruf Besar** serta **Sisipkan Tanggal**.
+
+### 6.4 Batasan yang harus diingat
+
+- **Tersimpan dan berjalan otomatis.** Sumber plugin disimpan di `localStorage`; setiap halaman yang dibuka akan menjalankannya lagi. Hapus plugin yang tidak dipakai.
+- **Tidak bisa memakai `import` paket npm.** Blob tidak punya resolusi modul. Semua kode harus ada di satu berkas.
+- **Punya akses penuh ke halaman:** DOM, `localStorage`, isi editor, cookie, dan jaringan. Ini bukan kotak pasir.
+- **Beberapa konfigurasi CSP memblokir impor `blob:`.** Jika terjadi, plugin tidak jalan dan pesan galatnya tampil di dialog.
+- **Tidak ada izin bertingkat.** Plugin yang aktif bisa mendaftarkan perintah apa pun dan mengubah dokumen.
+- **Gagal disimpan berarti hilang saat reload.** Bila `localStorage` penuh atau diblokir, toast memberi tahu bahwa plugin hanya aktif untuk sesi itu.
+
+**Peringatan yang wajib tampil di UI:** *"Plugin berjalan di halaman ini dengan akses penuh ke editor, DOM, localStorage, dan jaringan. Plugin yang tersimpan juga dimuat otomatis setiap halaman dibuka. Pasang hanya plugin yang kamu tulis atau sudah kamu baca seluruhnya."*
 
 ---
 
@@ -3058,6 +5822,9 @@ Aturan yang tidak boleh dilanggar, berlaku di semua level.
 5. **Validasi masukan.** Tipe pesan, panjang data, nilai `cols`/`rows`.
 6. **Jangan menjalankan kode yang tidak dipercaya.** Ini bukan fitur Aksara; ini di luar lingkup.
 7. **Desktop: renderer tanpa Node.** Di Electron, `nodeIntegration` mati, `contextIsolation` dan sandbox menyala, dan preload hanya membuka fungsi berkas yang dibutuhkan. Proses utama menolak jalur di luar folder atau berkas yang pernah dipilih pengguna. Daftar izin disimpan di `userData/izin.json` agar tab yang dipulihkan tetap bisa disimpan.
+8. **Plugin bukan kotak pasir.** Plugin berjalan di halaman yang sama dan bisa membaca semua data editor. Dialog pemasangan wajib menampilkan peringatan. Sumber plugin disimpan di `localStorage` dan dijalankan lagi otomatis saat halaman dibuka, jadi pengguna harus bisa menghapusnya dengan jelas.
+9. **Pratinjau memakai sandbox kosong.** iframe tidak mendapat `allow-scripts` maupun `allow-same-origin`. Dokumen yang dipratinjau tidak boleh bisa mengakses `localStorage`, DOM induk, atau API desktop.
+10. **Formatter berjalan lokal.** Prettier dimuat dari bundel aplikasi; isi berkas tidak dikirim ke server mana pun.
 
 ### 8.2 Jika suatu saat ingin mengeksekusi kode orang lain
 
@@ -3117,15 +5884,20 @@ Catatan: `extensions` sudah dipindah ke dalam `buatEditor`, jadi tiap `EditorVie
 
 ### Level 3: Kenyamanan
 
-- [ ] Command palette (Ctrl+Shift+P)
-- [ ] Halaman pengaturan: font, ukuran tab, word wrap
-- [ ] Plugin dengan pemuat di bagian 6
-- [ ] Shortcut yang bisa diubah
-- [ ] Split view
-- [ ] Format kode: Prettier (JS/CSS/HTML), Ruff (Python), clang-format (C/C++)
-- [ ] Pratinjau HTML dan Markdown di iframe ber-`sandbox`
+Kode di bagian 5.19–5.31, penjelasan plugin di bagian 6, verifikasi di 10.5.
 
-**Selesai jika:** plugin contoh bisa dipasang dan berjalan, dan format bekerja untuk satu bahasa.
+- [x] Command palette (Ctrl+Shift+P)
+- [x] Halaman pengaturan: font, ukuran tab, word wrap
+- [x] Tema kustom: buat, terapkan, dan simpan dari dialog Tema
+- [x] Shortcut yang bisa diubah lewat Pengaturan, dengan validasi dan reset
+- [x] Plugin dengan pemuat di bagian 6, tersimpan dan dimuat otomatis
+- [ ] Split view — belum dibuat
+- [x] Format kode dengan Prettier: JavaScript/TypeScript, CSS/SCSS/LESS, HTML/Vue, JSON, Markdown, YAML. Ruff dan clang-format belum
+- [x] Pratinjau HTML dan Markdown di iframe ber-`sandbox`
+
+**Selesai jika:** plugin contoh bisa dipasang dan berjalan, dan format bekerja untuk satu bahasa. **Terpenuhi:** plugin contoh berjalan di browser dan desktop, dan format JavaScript diuji otomatis.
+
+Satu butir sengaja tidak dicentang: **split view**. Fitur itu belum ada di kode, jadi tidak boleh dihitung selesai.
 
 ### Level 4: Kecerdasan kode (LSP)
 
@@ -3170,9 +5942,9 @@ Sebelum level ini: putuskan Node.js atau Tauri (bagian 2.3), dan evaluasi TypeSc
 
 ---
 
-## 10. Verifikasi Level 1 dan Level 2
+## 10. Verifikasi Level 1 sampai Level 3
 
-Diuji pada 13 Desember 2026. Lingkungan: Node v22.23.4, npm 10.9.9, Vite 8.4.2, Chromium headless 160 lewat Playwright, Firefox 162 (headless) untuk pemeriksaan awal Level 1.
+Diuji pertama pada 13 Desember 2026 dan diuji ulang pada 16 Desember 2026. Lingkungan: Node v22.23.4, npm 10.9.9, Vite 8.4.2, Chromium headless 160 lewat Playwright, Firefox 162 (headless) untuk pemeriksaan awal Level 1.
 
 ### 10.1 Level 1 — sudah terverifikasi
 
@@ -3216,7 +5988,7 @@ Centang ini tidak boleh dianggap lulus sebelum dicoba:
 | Cari di proyek dan lompat ke baris hasil | Playwright, folder tiruan | Lulus |
 | Berkas baru dan ubah nama yang ikut memperbarui tab | Playwright, folder tiruan | Lulus |
 
-Total: 20 unit test dan 15 uji browser.
+Pada Level 2, totalnya 20 unit test dan 15 uji browser.
 
 Uji Playwright memakai `showDirectoryPicker` dan handle tiruan dengan `queryPermission`, `requestPermission`, `getFile`, dan `createWritable`. Dialog izin asli tidak bisa diotomatiskan.
 
@@ -3232,23 +6004,66 @@ Uji Playwright memakai `showDirectoryPicker` dan handle tiruan dengan `queryPerm
 - [ ] Folder dengan lebih dari 200 berkas dan berkas di atas 1 MB tidak membuat pencarian macet
 - [ ] Peringatan `beforeunload` saat halaman ditutup dengan tab kotor
 
-### 10.5 Verifikasi paket desktop
+### 10.5 Level 3 — sudah terverifikasi otomatis
+
+| Yang diuji | Alat | Hasil |
+|---|---|---|
+| Command palette dari keyboard, pencarian, Enter menjalankan perintah | Playwright | Lulus |
+| Pengaturan font 18 px, lebar tab 4, word wrap, bertahan setelah reload | Playwright | Lulus |
+| Format JavaScript dengan Prettier dan penanda tab kotor | Playwright | Lulus |
+| Format Python ditolak dengan pesan yang jelas | Playwright | Lulus |
+| Plugin contoh dipasang, dua perintah terdaftar, Huruf Besar mengubah pilihan | Playwright | Lulus |
+| Pratinjau Markdown di iframe `sandbox=""`, heading dan tebal benar | Playwright | Lulus |
+| Pintasan diubah lewat Pengaturan, bertahan setelah reload, pintasan lama tidak lagi aktif | Playwright | Lulus |
+| Tema kustom dibuat, warna `--bg` berubah, mode gelap terdeteksi, bertahan setelah reload | Playwright | Lulus |
+| Plugin tersimpan dimuat otomatis setelah reload, perintahnya jalan, lalu bisa dihapus | Playwright | Lulus |
+| Pemetaan parser, normalisasi pengaturan, normalisasi/pencocokan pintasan, filter perintah, jenis pratinjau | Vitest, 45 test | Lulus |
+
+Total setelah Level 3: **45 unit test** dan **24 uji browser**.
+
+### 10.6 Level 3 — belum terverifikasi manual
+
+- [ ] Navigasi palette dengan mouse dan gulir saat daftar perintah panjang
+- [ ] Format TypeScript, CSS, LESS, HTML, Vue, JSON, Markdown, dan YAML dengan berkas nyata
+- [ ] Format berkas besar (di atas 500 KB) terasa wajar
+- [ ] Tema kustom dengan warna terang dan warna penyorotan sintaks yang berbeda terlihat benar di sesi grafis sungguhan
+- [ ] Plugin tersimpan dimuat ulang di jendela browser yang benar-benar ditutup, bukan hanya reload halaman
+- [ ] Pesan galat saat CSP memblokir impor `blob:`
+- [ ] Tampilan pratinjau gelap dan terang di sesi grafis sungguhan
+- [ ] Pratinjau HTML yang berisi `<script>` benar-benar tidak menjalankan skrip
+- [ ] Ctrl+, Shift+Alt+F, dan Ctrl+Shift+9 hasil ubahan di keyboard serta browser sungguhan
+- [ ] Tidak ada benturan pintasan di Firefox
+
+### 10.7 Verifikasi paket desktop
 
 | Yang diuji | Cara | Hasil |
 |---|---|---|
-| Build AppImage | `npm run dist` | `rilis/Aksara-0.2.0-x86_64.AppImage` (121 MB) |
-| Jendela memuat | AppImage + `--smoke` headless | Judul Aksara, 1 tab, status `untitled.txt · Teks biasa · 1:1` |
-| Preload | `--smoke` | `window.aksaraDesktop` ada, versi 0.2.0 |
+| Build AppImage | `npm run dist` | `rilis/Aksara-0.3.0-x86_64.AppImage` (121 MB) |
+| Jendela memuat | AppImage + `--smoke` headless | Judul Aksara, tab, status terisi |
+| Preload | `--smoke` | `window.aksaraDesktop` ada, versi 0.3.0 |
 | IPC berkas | Tulis, baca, ubah nama, daftar, hapus di folder sementara | Isi dan hasil sesuai |
-| Aset `app://` | Halaman dimuat dari AppImage | CSS dan JS termuat |
+| Command palette | `--smoke` | Perintah Tab baru berjalan |
+| Format Prettier | `--smoke` | `const x={a:1,b:2};` menjadi `const x = { a: 1, b: 2 };` |
+| Plugin dari `blob:` | `--smoke` | Plugin uji terpasang, perintahnya berjalan |
+| Pratinjau Markdown | `--smoke` | `marked` dimuat, iframe ber-sandbox berisi `<h1>` |
+| Pengaturan | `--smoke` | Font 18 px, tab 4, word wrap tersimpan |
+| Aset `app://` + chunk dinamis | AppImage dijalankan | CSS, JS, chunk Prettier, dan marked termuat |
+| AppImage langsung | `--appimage-extract-and-run --smoke` | Smoke Level 3 lulus dari paket, versi 0.3.0 |
+| Checksum | `sha256sum rilis/Aksara-0.3.0-x86_64.AppImage` | `f211457d2ac9cb673dcac5105b5c4838cb69622d0effaebf198ee88628b26626` |
+
+Mode `--smoke` memakai folder `userData` sementara agar tidak mengubah sesi dan pengaturan pengguna sungguhan.
 
 Belum diuji: membuka jendela pada sesi grafis sungguhan, dialog folder dan simpan native, serta paket Windows dan macOS.
 
-### 10.6 Catatan
+### 10.8 Catatan
 
 - `Makefile` dan `.gitignore` tampil sebagai teks biasa karena tidak punya mode di `@codemirror/language-data`.
 - Test otomatis dijalankan dengan `npm test` (Vitest) dan `npm run test:e2e` (Playwright). Playwright memakai port 5199 agar tidak bentrok dengan dev server.
 - Matriks uji browser baru Chromium headless. Firefox dan Safari belum masuk uji otomatis.
+- Uji plugin memakai `extensions/contoh-plugin.js` yang sama dengan contoh pengguna, termasuk pemuatan otomatis setelah reload dan penghapusan perintah.
+- Uji pratinjau memeriksa isi iframe lewat `frameLocator`, termasuk heading dan teks tebal.
+- Uji pintasan memakai kombinasi `Ctrl+Shift+9` agar tidak bentrok dengan pintasan bawaan. `tests/unit/shortcut.test.js` memeriksa normalisasi, penolakan satu huruf tanpa modifier, dan pencocokan modifier secara persis.
+- Uji tema kustom memeriksa `localStorage`, nilai `--bg`, dan atribut `data-mode` sebelum dan sesudah reload.
 - Bukti tangkapan layar disimpan di `/tmp/opencode/` selama sesi; hasilnya tidak ikut masuk repositori.
 
 ---
@@ -3269,6 +6084,11 @@ Istilah dipakai konsisten di semua dokumen.
 | **Formatter** | Program yang merapikan format kode | — |
 | **Runner** | Bagian backend yang menjalankan kode pengguna | "runner" untuk tombolnya |
 | **Registry bahasa** | Kumpulan data per bahasa: ekstensi, perintah, label | — |
+| **Command palette** | Kotak pencarian perintah yang dibuka dengan Ctrl+Shift+P | "palet perintah", "quick open" |
+| **Registry perintah** | Daftar perintah `{ id, label, jalan }` yang dipakai palette, tombol, dan plugin | — |
+| **Compartment** | Mekanisme CodeMirror untuk mengganti sebagian konfigurasi tanpa membuat ulang state | — |
+| **Prettier** | Formatter JavaScript yang berjalan di browser lewat bundel standalone | "plugin format" |
+| **Sandbox** | Atribut iframe yang memblokir skrip dan origin yang sama | "iframe aman" |
 | **Tema** | Kumpulan warna untuk editor | "custom style", "skin" |
 | **Status bar** | Bilah informasi di bawah atau atas editor | — |
 
@@ -3281,6 +6101,9 @@ Alat dan protokol:
 - CodeMirror 6 — <https://codemirror.net>
 - `@codemirror/language-data` — <https://github.com/codemirror/language-data>
 - `@codemirror/lsp-client` — <https://github.com/codemirror/lsp-client>
+- Prettier — <https://prettier.io/docs/browser>
+- `marked` — <https://marked.js.org>
+- Electron — <https://www.electronjs.org>
 - Vite — <https://vite.dev>
 - Language Server Protocol — <https://microsoft.github.io/language-server-protocol/>
 - Debug Adapter Protocol — <https://microsoft.github.io/debug-adapter-protocol/>
