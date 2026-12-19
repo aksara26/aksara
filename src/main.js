@@ -1526,6 +1526,30 @@ daftarkanPerintah({
   jalan: () => bukaDialogPlugin(),
 });
 
+daftarkanPerintah({
+  id: "bantuan.cek-update",
+  label: "Cek pembaruan…",
+  jalan: async () => {
+    if (!window.aksaraDesktop?.cekUpdate) {
+      alert("Fitur pembaruan hanya tersedia di aplikasi desktop.");
+      return;
+    }
+    const info = await window.aksaraDesktop.cekUpdate();
+    if (!info) {
+      alert("Tidak ada pembaruan tersedia.");
+      return;
+    }
+    const unduh = confirm(
+      `Versi ${info.version} tersedia (saat ini: ${await window.aksaraDesktop.versi()}).\nUnduh sekarang?`
+    );
+    if (unduh) {
+      alert("Mengunduh pembaruan...");
+      await window.aksaraDesktop.downloadUpdate();
+      alert("Pembaruan sudah diunduh. Akan dipasang saat aplikasi ditutup, atau klik 'Pasang sekarang' di dialog berikutnya.");
+    }
+  },
+});
+
 // Tampilkan pintasan yang tersimpan (mungkin sudah diubah pengguna) di
 // command palette sejak halaman pertama dimuat.
 for (const [id, kunci] of Object.entries(shortcutAktif)) {

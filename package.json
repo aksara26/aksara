@@ -11,7 +11,10 @@
     "test:e2e": "playwright test",
     "desktop": "npm run build && electron .",
     "dist": "npm run build && electron-builder --linux",
-    "dist:dir": "npm run build && electron-builder --linux dir"
+    "dist:dir": "npm run build && electron-builder --linux dir",
+    "release:patch": "npm version patch && npm run dist && git push && git push --tags",
+    "release:minor": "npm version minor && npm run dist && git push && git push --tags",
+    "release:major": "npm version major && npm run dist && git push && git push --tags"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -28,6 +31,7 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "codemirror": "^6.0.2",
+    "electron-updater": "^6.8.11",
     "marked": "^18.4.1",
     "prettier": "^3.10.2"
   },
@@ -60,6 +64,11 @@
       "icon": "build/icon.png",
       "artifactName": "Aksara-${version}-${arch}.${ext}",
       "syncDesktopName": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "aksara26",
+      "repo": "aksara"
     }
   },
   "desktopName": "Aksara.desktop"

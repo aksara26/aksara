@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
+import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import fsP from "node:fs/promises";
 import os from "node:os";
@@ -15,6 +16,48 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true },
   },
 ]);
+
+// Auto-update
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = true;
+
+autoUpdater.on("update-available", (info) => {
+  dialog.showMessageBox(jendela, {
+    type: "info",
+    title: "Pembaruan tersedia",
+    message: `Versi ${info.version} siap diunduh. Versi saat ini: ${app.getVersion()}`,
+    buttons: ["Unduh sekarang", "Nanti"],
+    defaultId: 0,
+  }).then(({ response }) => {
+    if (response === 0) autoUpdater.downloadUpdate();
+  });
+});
+
+autoUpdater.on("update-not-available", () => {
+  console.log("Tidak ada pembaruan.");
+});
+
+autoUpdater.on("error", (err) => {
+  console.error("Auto-update error:", err);
+  dialog.showErrorBox("Gagal cek pembaruan", err.message);
+});
+
+autoUpdater.on("update-downloaded", (info) => {
+  dialog.showMessageBox(jendela, {
+    type: "info",
+    title: "Pembaruan siap",
+    message: `Versi ${info.version} sudah diunduh. Aplikasi akan diperbarui saat ditutup.`,
+    buttons: ["Restart sekarang", "Nanti"],
+    defaultId: 0,
+  }).then(({ response }) => {
+    if (response === 0) autoUpdater.quitAndInstall();
+  });
+});
+
+// Cek update saat startup (setelah jendela siap)
+function cekPembaruan() {
+  autoUpdater.checkForUpdates().catch((err) => console.error("Cek update gagal:", err));
+}
 
 // Uji asap memakai profil sementara agar tidak mengubah sesi dan pengaturan
 // pengguna sungguhan di mesin yang sama.
@@ -119,6 +162,21 @@ async function layaniApp(permintaan) {
 
 function daftarIpc() {
   ipcMain.handle("desktop:versi", () => app.getVersion());
+
+  ipcMain.handle("desktop:cek-update", async () => {
+    const result = await autoUpdater.checkForUpdates();
+    return result?.updateInfo ?? null;
+  });
+
+  ipcMain.handle("desktop:download-update", async () => {
+    await autoUpdater.downloadUpdate();
+    return { success: true };
+  });
+
+  ipcMain.handle("desktop:install-update", async () => {
+    autoUpdater.quitAndInstall();
+    return { success: true };
+  });
 
   ipcMain.handle("desktop:pilih-folder", async () => {
     const hasil = await dialog.showOpenDialog(jendela, {
@@ -452,6 +510,9 @@ app.whenReady().then(() => {
   muatIzin();
   daftarIpc();
   buatJendela();
+
+  // Cek pembaruan setelah jendela siap
+  setTimeout(cekPembaruan, 3000);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) buatJendela();
